@@ -20,5 +20,8 @@ hashscan = "hashscan.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+hashscan = ["rules/*.yar", "rules/*.yara"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

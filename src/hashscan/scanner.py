@@ -1,10 +1,11 @@
-"""Orquestra a varredura: calcula hashes e consulta a base local."""
+"""Orquestra a varredura: hash, base local e regras YARA-X."""
 
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .db import HashDB
 from .hashing import sha256_file
+from .yara_engine import YaraEngine
 from .walker import DEFAULT_EXCLUDES, SkippedFile, iter_files
 
 
@@ -45,6 +46,7 @@ def scan(
     max_size: int | None = None,
     on_file=None,
     hash_db: HashDB | None = None,
+    yara: YaraEngine | None = None,
 ) -> ScanReport:
     report = ScanReport(root=str(root))
     for item in iter_files(root, excludes, max_size):
@@ -63,7 +65,13 @@ def scan(
         if hash_db is not None:
             source = hash_db.lookup(result.sha256)
             if source:
-                result.findings.append({"type": "hash", "detail": f"hash conhecido ({source})"})
+                result.findings.append({"type": "hash", "severity": "high",
+                                        "detail": f"hash conhecido ({source})"})
+        if yara is not None:
+            try:
+                result.findings.extend(yara.scan_file(item))
+            except Exception as e:  # ScanError, TimeoutError: não derruba a varredura
+                report.skipped.append({"path": str(item), "reason": f"YARA falhou ({e})"})
         report.files.append(result)
         if on_file:
             on_file(result)

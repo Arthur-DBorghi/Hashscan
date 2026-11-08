@@ -9,6 +9,7 @@ from . import __version__
 from .db import HashDB, default_db_path
 from .feeds import fetch_malwarebazaar, get_auth_key, read_hashes_file
 from .scanner import scan
+from .yara_engine import RulesError, YaraEngine
 from .walker import DEFAULT_EXCLUDES
 
 EXIT_CLEAN = 0
@@ -46,6 +47,12 @@ def build_parser() -> argparse.ArgumentParser:
                         help="mostra só o resumo")
     p_scan.add_argument("--db", type=Path, help="base de hashes (padrão: ~/.hashscan/hashes.db)")
     p_scan.add_argument("--no-db", action="store_true", help="não consulta a base de hashes")
+    p_scan.add_argument("--rules", type=Path, metavar="PASTA",
+                        help="pasta com regras .yar/.yara (padrão: regras do hashscan)")
+    p_scan.add_argument("--no-yara", action="store_true", help="não aplica regras YARA")
+
+    p_rules = sub.add_parser("rules", help="lista as regras YARA carregadas")
+    p_rules.add_argument("--rules", type=Path, metavar="PASTA")
 
     p_up = sub.add_parser("update-db", help="atualiza a base de hashes conhecidos")
     p_up.add_argument("--db", type=Path, help="base de hashes (padrão: ~/.hashscan/hashes.db)")
@@ -85,13 +92,23 @@ def cmd_scan(args) -> int:
             print(f"aviso: base de hashes não encontrada ({db_path}). "
                   "Rode 'hashscan update-db'. Seguindo só com os hashes.", file=sys.stderr)
 
+    yara = None
+    if not args.no_yara:
+        try:
+            yara = YaraEngine(args.rules)
+        except RulesError as e:
+            print(f"erro: {e}", file=sys.stderr)
+            if db:
+                db.close()
+            return EXIT_ERROR
+
     def on_file(result):
         show(result)
         show_flag(result)
 
     try:
         report = scan(args.path, excludes=excludes, max_size=args.max_size,
-                      on_file=on_file, hash_db=db)
+                      on_file=on_file, hash_db=db, yara=yara)
     finally:
         if db:
             db.close()
@@ -142,9 +159,23 @@ def cmd_db_info(args) -> int:
     return EXIT_CLEAN
 
 
+def cmd_rules(args) -> int:
+    try:
+        engine = YaraEngine(args.rules)
+    except RulesError as e:
+        print(f"erro: {e}", file=sys.stderr)
+        return EXIT_ERROR
+    rules = engine.list_rules()
+    print(f"{len(rules)} regra(s) em {engine.rules_dir}:")
+    for r in rules:
+        print(f"  [{r.severity:>6}] {r.namespace}.{r.identifier}  {r.description}")
+    return EXIT_CLEAN
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    commands = {"scan": cmd_scan, "update-db": cmd_update_db, "db-info": cmd_db_info}
+    commands = {"scan": cmd_scan, "update-db": cmd_update_db, "db-info": cmd_db_info,
+                "rules": cmd_rules}
     return commands[args.command](args)
 
 
