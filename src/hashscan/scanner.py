@@ -1,0 +1,64 @@
+"""Orquestra a varredura. Na semana 1, só calcula os hashes."""
+
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from .hashing import sha256_file
+from .walker import DEFAULT_EXCLUDES, SkippedFile, iter_files
+
+
+@dataclass
+class FileResult:
+    path: str
+    size: int
+    sha256: str
+    findings: list[dict] = field(default_factory=list)
+
+
+@dataclass
+class ScanReport:
+    root: str
+    files: list[FileResult] = field(default_factory=list)
+    skipped: list[dict] = field(default_factory=list)
+
+    @property
+    def flagged(self) -> list[FileResult]:
+        return [f for f in self.files if f.findings]
+
+    def to_dict(self) -> dict:
+        return {
+            "root": self.root,
+            "summary": {
+                "scanned": len(self.files),
+                "skipped": len(self.skipped),
+                "flagged": len(self.flagged),
+            },
+            "files": [asdict(f) for f in self.files],
+            "skipped": self.skipped,
+        }
+
+
+def scan(
+    root: Path,
+    excludes: tuple[str, ...] = DEFAULT_EXCLUDES,
+    max_size: int | None = None,
+    on_file=None,
+) -> ScanReport:
+    report = ScanReport(root=str(root))
+    for item in iter_files(root, excludes, max_size):
+        if isinstance(item, SkippedFile):
+            report.skipped.append({"path": str(item.path), "reason": item.reason})
+            continue
+        try:
+            result = FileResult(
+                path=str(item),
+                size=item.stat().st_size,
+                sha256=sha256_file(item),
+            )
+        except OSError as e:
+            report.skipped.append({"path": str(item), "reason": f"erro de leitura ({e.strerror})"})
+            continue
+        report.files.append(result)
+        if on_file:
+            on_file(result)
+    return report
