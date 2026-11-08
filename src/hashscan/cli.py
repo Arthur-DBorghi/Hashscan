@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .db import HashDB, default_db_path
+from .feeds import fetch_malwarebazaar, get_auth_key, read_hashes_file
 from .scanner import scan
 from .walker import DEFAULT_EXCLUDES
 
@@ -42,6 +44,20 @@ def build_parser() -> argparse.ArgumentParser:
                         help="salva o relatório em JSON")
     p_scan.add_argument("-q", "--quiet", action="store_true",
                         help="mostra só o resumo")
+    p_scan.add_argument("--db", type=Path, help="base de hashes (padrão: ~/.hashscan/hashes.db)")
+    p_scan.add_argument("--no-db", action="store_true", help="não consulta a base de hashes")
+
+    p_up = sub.add_parser("update-db", help="atualiza a base de hashes conhecidos")
+    p_up.add_argument("--db", type=Path, help="base de hashes (padrão: ~/.hashscan/hashes.db)")
+    src = p_up.add_mutually_exclusive_group()
+    src.add_argument("--source", choices=["recent", "full"], default="recent",
+                     help="lista do MalwareBazaar: recent (48h) ou full (completa)")
+    src.add_argument("--file", type=Path, metavar="ARQUIVO",
+                     help="importa de um arquivo local (TXT, CSV ou ZIP)")
+    p_up.add_argument("--auth-key", help="Auth-Key do abuse.ch (ou variável ABUSECH_AUTH_KEY)")
+
+    p_info = sub.add_parser("db-info", help="mostra o tamanho e a data da base")
+    p_info.add_argument("--db", type=Path)
     return parser
 
 
@@ -56,7 +72,29 @@ def cmd_scan(args) -> int:
         if not args.quiet:
             print(f"{result.sha256}  {result.path}")
 
-    report = scan(args.path, excludes=excludes, max_size=args.max_size, on_file=show)
+    def show_flag(result):
+        for f in result.findings:
+            print(f"[!] {result.path}: {f['detail']}")
+
+    db = None
+    if not args.no_db:
+        db_path = args.db or default_db_path()
+        if db_path.exists():
+            db = HashDB(db_path)
+        else:
+            print(f"aviso: base de hashes não encontrada ({db_path}). "
+                  "Rode 'hashscan update-db'. Seguindo só com os hashes.", file=sys.stderr)
+
+    def on_file(result):
+        show(result)
+        show_flag(result)
+
+    try:
+        report = scan(args.path, excludes=excludes, max_size=args.max_size,
+                      on_file=on_file, hash_db=db)
+    finally:
+        if db:
+            db.close()
 
     if args.json:
         args.json.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False),
@@ -68,11 +106,46 @@ def cmd_scan(args) -> int:
     return EXIT_FLAGGED if report.flagged else EXIT_CLEAN
 
 
+def cmd_update_db(args) -> int:
+    db_path = args.db or default_db_path()
+    if args.file:
+        if not args.file.exists():
+            print(f"erro: arquivo não existe: {args.file}", file=sys.stderr)
+            return EXIT_ERROR
+        hashes, source = read_hashes_file(args.file), f"arquivo:{args.file.name}"
+    else:
+        key = get_auth_key(args.auth_key)
+        if not key:
+            print("erro: o MalwareBazaar exige uma Auth-Key gratuita (https://auth.abuse.ch/).\n"
+                  "Use --auth-key CHAVE ou a variável ABUSECH_AUTH_KEY, "
+                  "ou importe um arquivo com --file.", file=sys.stderr)
+            return EXIT_ERROR
+        hashes, source = fetch_malwarebazaar(args.source, key), "malwarebazaar"
+    try:
+        with HashDB(db_path) as db:
+            new = db.add_many(hashes, source)
+            total = db.count()
+    except OSError as e:
+        print(f"erro ao baixar/ler a lista: {e}", file=sys.stderr)
+        return EXIT_ERROR
+    print(f"{new} hash(es) novo(s). Base com {total} hash(es) em {db_path}.")
+    return EXIT_CLEAN
+
+
+def cmd_db_info(args) -> int:
+    db_path = args.db or default_db_path()
+    if not db_path.exists():
+        print(f"base não encontrada: {db_path}")
+        return EXIT_ERROR
+    with HashDB(db_path) as db:
+        print(f"{db_path}\n{db.count()} hash(es), atualizada em {db.updated_at() or '-'}")
+    return EXIT_CLEAN
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if args.command == "scan":
-        return cmd_scan(args)
-    return EXIT_ERROR
+    commands = {"scan": cmd_scan, "update-db": cmd_update_db, "db-info": cmd_db_info}
+    return commands[args.command](args)
 
 
 if __name__ == "__main__":

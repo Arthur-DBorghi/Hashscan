@@ -1,8 +1,9 @@
-"""Orquestra a varredura. Na semana 1, só calcula os hashes."""
+"""Orquestra a varredura: calcula hashes e consulta a base local."""
 
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .db import HashDB
 from .hashing import sha256_file
 from .walker import DEFAULT_EXCLUDES, SkippedFile, iter_files
 
@@ -43,6 +44,7 @@ def scan(
     excludes: tuple[str, ...] = DEFAULT_EXCLUDES,
     max_size: int | None = None,
     on_file=None,
+    hash_db: HashDB | None = None,
 ) -> ScanReport:
     report = ScanReport(root=str(root))
     for item in iter_files(root, excludes, max_size):
@@ -58,6 +60,10 @@ def scan(
         except OSError as e:
             report.skipped.append({"path": str(item), "reason": f"erro de leitura ({e.strerror})"})
             continue
+        if hash_db is not None:
+            source = hash_db.lookup(result.sha256)
+            if source:
+                result.findings.append({"type": "hash", "detail": f"hash conhecido ({source})"})
         report.files.append(result)
         if on_file:
             on_file(result)
