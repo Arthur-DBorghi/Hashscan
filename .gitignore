@@ -6,4 +6,6 @@ __pycache__/
 quarantine/
 report*.json
 report*.html
-eicar*
+/eicar*
+build/
+dist/
