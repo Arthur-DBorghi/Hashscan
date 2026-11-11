@@ -22,7 +22,7 @@ from pathlib import Path
 from .db import HashDB
 from .scanner import ScanReport, analyze_file
 from .walker import DEFAULT_EXCLUDES, SkippedFile, iter_files
-from .yara_engine import YaraEngine
+from .yara_engine import DEFAULT_MAX_SIZE, YaraEngine
 
 MODES = ("suave", "equilibrado", "rapido")
 MODE_LABELS = {"suave": "Suave", "equilibrado": "Equilibrado", "rapido": "Rápido"}
@@ -60,10 +60,12 @@ def set_priority(level: str) -> None:
 _worker: dict = {}
 
 
-def _init_worker(db_path: str | None, rules_dir: str | None, use_yara: bool, priority: str):
+def _init_worker(db_path: str | None, rules_dir: str | None, use_yara: bool, priority: str,
+                 yara_max_size: int | None = DEFAULT_MAX_SIZE):
     set_priority(priority)
     _worker["db"] = HashDB(Path(db_path), readonly=True) if db_path else None
-    _worker["yara"] = YaraEngine(Path(rules_dir) if rules_dir else None) if use_yara else None
+    _worker["yara"] = (YaraEngine(Path(rules_dir) if rules_dir else None, yara_max_size)
+                       if use_yara else None)
 
 
 def _analyze_batch(paths: list[str]):
@@ -87,6 +89,7 @@ def scan_parallel(
     on_file=None,
     stop: threading.Event | None = None,
     on_progress=None,
+    yara_max_size: int | None = DEFAULT_MAX_SIZE,
 ) -> ScanReport:
     """Igual a scanner.scan, mas em `workers` processos.
 
@@ -154,7 +157,7 @@ def scan_parallel(
 
     with ProcessPoolExecutor(max_workers=workers, mp_context=ctx, initializer=_init_worker,
                              initargs=(db_arg, str(rules_dir) if rules_dir else None,
-                                       use_yara, priority)) as pool:
+                                       use_yara, priority, yara_max_size)) as pool:
         for item in iter_files(Path(root), excludes, max_size):
             if stopped():
                 break

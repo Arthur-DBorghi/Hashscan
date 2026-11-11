@@ -65,7 +65,7 @@ def analyze_file(
         if source:
             result.findings.append({"type": "hash", "severity": "high",
                                     "detail": f"hash conhecido ({source})"})
-    if yara is not None:
+    if yara is not None and yara.accepts(result.size):
         try:
             result.findings.extend(yara.scan_file(item))
         except Exception as e:  # ScanError, TimeoutError: não derruba a varredura

@@ -59,6 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--rules", type=Path, metavar="PASTA",
                         help="pasta com regras .yar/.yara (padrão: regras do hashscan)")
     p_scan.add_argument("--no-yara", action="store_true", help="não aplica regras YARA")
+    p_scan.add_argument("--yara-max-size", type=_parse_size, default=16 * 1024**2, metavar="TAMANHO",
+                        help="arquivos maiores só passam pelo hash (padrão: 16M; 0 = sem limite)")
     p_scan.add_argument("--modo", choices=MODES,
                         help="suave (1 processo, prioridade baixa), equilibrado ou rapido "
                              "(vários processos). Sem isso, roda num processo só.")
@@ -101,7 +103,7 @@ def cmd_scan(args) -> int:
     yara = None
     if not args.no_yara:
         try:
-            yara = YaraEngine(args.rules)
+            yara = YaraEngine(args.rules, args.yara_max_size or None)
         except RulesError as e:
             print(f"erro: {e}", file=sys.stderr)
             if db:
@@ -133,7 +135,8 @@ def cmd_scan(args) -> int:
                 args.path, workers=workers, priority=priority if args.modo else "normal",
                 excludes=excludes, max_size=args.max_size,
                 db_path=None if args.no_db else (args.db or default_db_path()),
-                rules_dir=args.rules, use_yara=not args.no_yara, on_file=on_file)
+                rules_dir=args.rules, use_yara=not args.no_yara, on_file=on_file,
+                yara_max_size=args.yara_max_size or None)
         else:
             report = scan(args.path, excludes=excludes, max_size=args.max_size,
                           on_file=on_file, hash_db=db, yara=yara)

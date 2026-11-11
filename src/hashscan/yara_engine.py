@@ -8,6 +8,10 @@ import yara_x
 
 RULE_SUFFIXES = (".yar", ".yara")
 SCAN_TIMEOUT_S = 10
+# Todas as regras embutidas só valem para arquivos pequenos (a maior exige < 5 MB).
+# Passar o YARA num ISO de 6 GB só gasta tempo e estoura o limite de 10 s; acima
+# disso, o arquivo é verificado só pelo hash.
+DEFAULT_MAX_SIZE = 16 * 1024 * 1024
 
 
 class RulesError(Exception):
@@ -42,7 +46,8 @@ def _meta(metadata) -> dict:
 class YaraEngine:
     """Compila todas as regras de uma pasta. Cada arquivo vira um namespace."""
 
-    def __init__(self, rules_dir: Path | None = None):
+    def __init__(self, rules_dir: Path | None = None, max_size: int | None = DEFAULT_MAX_SIZE):
+        self.max_size = max_size  # None = sem limite
         self.rules_dir = Path(rules_dir) if rules_dir else builtin_rules_dir()
         compiler = yara_x.Compiler()
         for path in _rule_files(self.rules_dir):
@@ -63,6 +68,9 @@ class YaraEngine:
                                 str(meta.get("description", "")),
                                 str(meta.get("severity", "unknown"))))
         return out
+
+    def accepts(self, size: int) -> bool:
+        return self.max_size is None or size <= self.max_size
 
     def scan_file(self, path: Path) -> list[dict]:
         """Retorna um finding por regra que bateu. Levanta yara_x.ScanError/TimeoutError."""

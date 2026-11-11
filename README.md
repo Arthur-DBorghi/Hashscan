@@ -92,6 +92,8 @@ hashscan scan ./pasta --rules ./minhas-regras   # usa as suas (.yar/.yara)
 | `PowerShell_Decode_And_Execute` | medium | `FromBase64String` + `IEX`/`Invoke-Expression` |
 | `Script_Download_And_Execute` | high | baixa da internet **e** executa no mesmo script |
 
+Arquivos acima de 16 MB passam só pelo hash (`--yara-max-size` muda; `0` = sem limite): todas as regras embutidas são para arquivos pequenos, e passar o YARA num ISO de vários GB só estoura o tempo limite de 10 s.
+
 As regras de PowerShell e download também aparecem em ferramentas legítimas. A assinatura do EICAR fica dividida e em hexadecimal na regra, para o próprio antivírus não apagar o arquivo.
 
 ## Relatório JSON

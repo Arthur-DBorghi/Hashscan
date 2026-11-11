@@ -109,7 +109,8 @@ def test_parar_nao_espera_arquivo_pesado(tmp_path):
             threading.Timer(1.0, stop.set).start()
 
     t0 = time.monotonic()
-    rep = scan_parallel(pasta, workers=1, rules_dir=regras, on_progress=on_progress, stop=stop)
+    rep = scan_parallel(pasta, workers=1, rules_dir=regras, on_progress=on_progress, stop=stop,
+                        yara_max_size=None)
     dur = time.monotonic() - t0
     assert rep.cancelled is True
     assert dur < 6, f"Parar demorou {dur:.1f} s"
