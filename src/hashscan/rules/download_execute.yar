@@ -3,6 +3,10 @@
   passo de muitos ataques ("dropper"), mas instaladores legítimos também
   fazem isso. Por isso a regra exige as duas coisas no mesmo arquivo
   pequeno.
+
+  Manifestos de módulo do PowerShell (.psd1) ficam de fora: eles só listam
+  os comandos que o módulo oferece (ex.: Microsoft.PowerShell.Utility lista
+  Invoke-WebRequest e Invoke-Expression) e não executam nada.
 */
 rule Script_Download_And_Execute
 {
@@ -27,6 +31,11 @@ rule Script_Download_And_Execute
         $ex5 = "ShellExecute" nocase
         $ex6 = /cmd(\.exe)?\s+\/c/ nocase
 
+        // Manifesto de módulo do PowerShell
+        $manifest1 = "CmdletsToExport" nocase
+        $manifest2 = "FunctionsToExport" nocase
+        $manifest3 = "ModuleVersion" nocase
+
     condition:
-        filesize < 1MB and any of ($dl*) and any of ($ex*)
+        filesize < 1MB and any of ($dl*) and any of ($ex*) and not 2 of ($manifest*)
 }

