@@ -1,6 +1,9 @@
 """Orquestra a varredura: hash, base local e regras YARA-X."""
 
+from collections import Counter
 from dataclasses import asdict, dataclass, field
+
+from . import __version__
 from pathlib import Path
 
 from .db import HashDB
@@ -29,11 +32,15 @@ class ScanReport:
 
     def to_dict(self) -> dict:
         return {
+            "tool": "hashscan",
+            "version": __version__,
             "root": self.root,
             "summary": {
                 "scanned": len(self.files),
                 "skipped": len(self.skipped),
                 "flagged": len(self.flagged),
+                "by_severity": dict(Counter(
+                    f.get("severity", "unknown") for r in self.flagged for f in r.findings)),
             },
             "files": [asdict(f) for f in self.files],
             "skipped": self.skipped,

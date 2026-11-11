@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hashscan"
-version = "0.1.0"
+version = "1.0.0"
 description = "Scanner de arquivos de estudo: hash SHA-256, regras YARA-X e heurísticas simples."
 readme = "README.md"
 requires-python = ">=3.10"

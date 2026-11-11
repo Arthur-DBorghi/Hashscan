@@ -3,11 +3,14 @@
 import argparse
 import json
 import sys
+import time
+from collections import Counter
 from pathlib import Path
 
 from . import __version__
 from .db import HashDB, default_db_path
 from .feeds import fetch_malwarebazaar, get_auth_key, read_hashes_file
+from .progress import Progress
 from .scanner import scan
 from .yara_engine import RulesError, YaraEngine
 from .walker import DEFAULT_EXCLUDES
@@ -43,8 +46,13 @@ def build_parser() -> argparse.ArgumentParser:
                         help="ignora arquivos maiores que isso. Ex.: 50M")
     p_scan.add_argument("--json", type=Path, metavar="ARQUIVO",
                         help="salva o relatório em JSON")
-    p_scan.add_argument("-q", "--quiet", action="store_true",
-                        help="mostra só o resumo")
+    out = p_scan.add_mutually_exclusive_group()
+    out.add_argument("-a", "--all", action="store_true",
+                     help="lista todos os arquivos com o SHA-256 (padrão: só os suspeitos)")
+    out.add_argument("-q", "--quiet", action="store_true",
+                     help="mostra só o resumo")
+    p_scan.add_argument("--no-progress", action="store_true",
+                        help="não mostra a linha de progresso")
     p_scan.add_argument("--db", type=Path, help="base de hashes (padrão: ~/.hashscan/hashes.db)")
     p_scan.add_argument("--no-db", action="store_true", help="não consulta a base de hashes")
     p_scan.add_argument("--rules", type=Path, metavar="PASTA",
@@ -75,14 +83,6 @@ def cmd_scan(args) -> int:
 
     excludes = DEFAULT_EXCLUDES + tuple(args.exclude)
 
-    def show(result):
-        if not args.quiet:
-            print(f"{result.sha256}  {result.path}")
-
-    def show_flag(result):
-        for f in result.findings:
-            print(f"[!] {result.path}: {f['detail']}")
-
     db = None
     if not args.no_db:
         db_path = args.db or default_db_path()
@@ -90,7 +90,7 @@ def cmd_scan(args) -> int:
             db = HashDB(db_path)
         else:
             print(f"aviso: base de hashes não encontrada ({db_path}). "
-                  "Rode 'hashscan update-db'. Seguindo só com os hashes.", file=sys.stderr)
+                  "Rode 'hashscan update-db'. Seguindo sem a base (só YARA).", file=sys.stderr)
 
     yara = None
     if not args.no_yara:
@@ -102,25 +102,54 @@ def cmd_scan(args) -> int:
                 db.close()
             return EXIT_ERROR
 
-    def on_file(result):
-        show(result)
-        show_flag(result)
+    progress = Progress(enabled=False if (args.no_progress or args.quiet) else None)
 
+    def on_file(result):
+        progress.update(result.path, flagged=bool(result.findings))
+        if args.all:
+            progress.clear()
+            print(f"{result.sha256}  {result.path}")
+        if result.findings and not args.quiet:
+            progress.clear()
+            for f in result.findings:
+                sev = f.get("severity", "?").upper()
+                print(f"[!] {sev:<6} {result.path}: {f['detail']}")
+
+    started = time.monotonic()
     try:
         report = scan(args.path, excludes=excludes, max_size=args.max_size,
                       on_file=on_file, hash_db=db, yara=yara)
     finally:
         if db:
             db.close()
+        progress.clear()
+    elapsed = time.monotonic() - started
 
     if args.json:
         args.json.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False),
                              encoding="utf-8")
 
-    s = report.to_dict()["summary"]
-    print(f"\n{s['scanned']} arquivo(s) escaneado(s), {s['skipped']} ignorado(s), "
-          f"{s['flagged']} suspeito(s).", file=sys.stderr)
+    print_summary(report, elapsed)
     return EXIT_FLAGGED if report.flagged else EXIT_CLEAN
+
+
+SEVERITY_ORDER = ("high", "medium", "low", "info", "unknown")
+
+
+def print_summary(report, elapsed: float) -> None:
+    s = report.to_dict()["summary"]
+    rate = s["scanned"] / elapsed if elapsed > 0 else 0
+    lines = [
+        "",
+        f"{s['scanned']} arquivo(s) escaneado(s) em {elapsed:.1f} s "
+        f"({rate:.0f}/s), {s['skipped']} ignorado(s), {s['flagged']} suspeito(s).",
+    ]
+    sev = Counter(f.get("severity", "unknown") for r in report.flagged for f in r.findings)
+    if sev:
+        ordered = sorted(sev.items(), key=lambda kv: SEVERITY_ORDER.index(kv[0])
+                         if kv[0] in SEVERITY_ORDER else len(SEVERITY_ORDER))
+        lines.append("Alertas: " + ", ".join(f"{n} {k}" for k, n in ordered))
+    print("\n".join(lines), file=sys.stderr)
 
 
 def cmd_update_db(args) -> int:

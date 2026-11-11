@@ -121,7 +121,7 @@ def test_cli_scan_com_yara(tmp_path, capsys):
     pasta.mkdir()
     write_eicar(pasta / "eicar.com")
     out = tmp_path / "r.json"
-    assert main(["scan", str(pasta), "-q", "--json", str(out)]) == 1
+    assert main(["scan", str(pasta), "--json", str(out)]) == 1
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["files"][0]["findings"][0]["rule"] == "eicar.EICAR_Test_File"
     assert "[!]" in capsys.readouterr().out
