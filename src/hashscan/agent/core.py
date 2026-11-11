@@ -85,9 +85,9 @@ def save_report(report: ScanReport, elapsed: float) -> Path:
 
 
 # --- painel ------------------------------------------------------------------
-def mask_path(path: str, home: Path | None = None) -> str:
+def mask_path(path: str, home: str | Path | None = None) -> str:
     """Troca a pasta do usuário por ~ (não expõe o nome de usuário)."""
-    home_s = str(home or Path.home())
+    home_s = home if isinstance(home, str) else str(home or Path.home())
     if path.lower().startswith(home_s.lower()):
         return "~" + path[len(home_s):]
     return path

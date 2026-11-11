@@ -48,13 +48,13 @@ def test_ordem_da_chave(monkeypatch):
 
 # --- payload do painel -------------------------------------------------------
 def test_mascara_pasta_do_usuario():
-    assert core.mask_path("/home/arthur/Downloads/a.exe", Path("/home/arthur")) == "~/Downloads/a.exe"
-    assert core.mask_path(r"C:\Users\Arthur\x.ps1", Path(r"c:\users\arthur")) == r"~\x.ps1"
-    assert core.mask_path("/tmp/a", Path("/home/arthur")) == "/tmp/a"
+    assert core.mask_path("/home/arthur/Downloads/a.exe", "/home/arthur") == "~/Downloads/a.exe"
+    assert core.mask_path(r"C:\Users\Arthur\x.ps1", r"c:\users\arthur") == r"~\x.ps1"
+    assert core.mask_path("/tmp/a", "/home/arthur") == "/tmp/a"
 
 
 def test_payload_so_leva_suspeitos_e_mascara(monkeypatch):
-    monkeypatch.setattr(core.Path, "home", staticmethod(lambda: Path("/home/arthur")))
+    monkeypatch.setattr(core.Path, "home", staticmethod(lambda: "/home/arthur"))
     p = core.build_payload(fake_report(), 1.234, host="PC")
     assert p["root"] == "~/Downloads"
     assert [f["path"] for f in p["flagged"]] == ["~/Downloads/s0.ps1", "~/Downloads/s1.ps1"]
