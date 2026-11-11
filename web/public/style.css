@@ -74,3 +74,81 @@ td.hash { font-family: ui-monospace, Consolas, monospace; font-size: .8rem; whit
   #search { min-width: 0; width: 100%; }
   td.hash { display: none; } th:last-child { display: none; }
 }
+
+/* --- navegação e botões --- */
+a { color: var(--cyan); }
+.brand { color: var(--text); text-decoration: none; }
+.nav { display: flex; align-items: center; gap: 8px; }
+.nav .btn, .nav > a { white-space: nowrap; }
+#rd-detail { margin-top: 14px; }
+.nav > a { color: var(--muted); text-decoration: none; font-weight: 600; font-size: .9rem; padding: 8px 10px; }
+.nav > a:hover, .nav > a[aria-current="page"] { color: var(--text); }
+button.btn { font: inherit; font-weight: 600; font-size: .9rem; background: transparent; }
+.btn.primary { background: var(--accent); border: 1px solid var(--accent); color: #fff; }
+.btn.primary:hover { filter: brightness(1.1); }
+a.btn { text-decoration: none; display: inline-block; }
+.actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 20px !important; }
+.small { font-size: .82rem; }
+
+.example-banner { background: rgba(139, 63, 253, .14); border: 1px solid rgba(139, 63, 253, .45);
+                  border-radius: 10px; padding: 10px 14px; margin: 0 0 18px; font-size: .92rem; }
+
+/* --- regra clicável --- */
+.rule-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--text); cursor: pointer;
+            text-align: left; text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+.rule-btn:hover { color: var(--cyan); text-decoration-color: var(--cyan); }
+.rule { display: block; }
+
+/* --- janela de explicação --- */
+dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius);
+         padding: 0; width: min(560px, 100% - 32px); }
+dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.rd { padding: 20px 22px 18px; }
+.rd-head { display: flex; align-items: center; gap: 10px; }
+.rd-head h2 { margin: 0; font-size: 1.15rem; flex: 1; }
+.rd-close { background: none; border: 0; color: var(--muted); font-size: 1.6rem; line-height: 1; cursor: pointer; }
+.rd-close:hover { color: var(--text); }
+.rd-rule { margin: 6px 0 0; }
+.rd h3 { font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 16px 0 4px; }
+.rd p { margin: 0; }
+
+/* --- página "Como funciona" --- */
+.doc { max-width: 860px; }
+.doc h1 { font-size: 2rem; margin: 0 0 8px; }
+.doc h2 { margin: 36px 0 10px; font-size: 1.3rem; }
+.doc p, .doc li { color: #d6d6e4; }
+.lead { font-size: 1.1rem; color: var(--muted) !important; }
+.layers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 16px 0; }
+.layer { background: var(--surface); border-radius: var(--radius); padding: 16px; }
+.layer h3 { margin: 0 0 6px; font-size: 1rem; }
+.layer p { margin: 0; font-size: .9rem; color: var(--muted) !important; }
+.layer .n { color: var(--cyan); font-weight: 800; }
+.diagram { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin: 16px 0; }
+.diagram svg { width: 100%; height: auto; display: block; }
+.d-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.d-box.pc { stroke: var(--cyan); }
+.d-box.cloud { stroke: var(--accent); }
+.d-title { fill: var(--text); font: 700 15px system-ui, sans-serif; }
+.d-text { fill: var(--muted); font: 13px system-ui, sans-serif; }
+.d-label { fill: var(--muted); font: 600 11px system-ui, sans-serif; letter-spacing: .08em; }
+.d-arrow { stroke: var(--cyan); stroke-width: 2; fill: none; }
+.d-arrow.no { stroke: var(--high); stroke-dasharray: 6 5; }
+.d-head { fill: var(--cyan); }
+.d-no { fill: var(--high); font: 600 12px system-ui, sans-serif; }
+.d-zone { fill: none; stroke: var(--line); stroke-dasharray: 4 4; }
+.facts { width: 100%; border-collapse: collapse; margin: 12px 0; }
+.facts td { border-bottom: 1px solid var(--line); padding: 10px 8px; vertical-align: top; font-size: .92rem; }
+.facts td:first-child { color: var(--muted); white-space: nowrap; width: 1%; }
+
+@media (max-width: 760px) {
+  .nav > a { display: none; }
+  .layers { grid-template-columns: 1fr; }
+  .top-in { gap: 8px; }
+  .nav .btn { padding: 7px 10px; font-size: .82rem; }
+  .tag { display: none; }
+}
+@media (max-width: 400px) {
+  .brand { font-size: 1rem; }
+  .nav { gap: 6px; }
+  .nav .btn { padding: 6px 8px; font-size: .78rem; }
+}

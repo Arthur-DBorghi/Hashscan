@@ -52,12 +52,14 @@ function formatSize(n) {
 function show(data) {
   current = normalize(data);
   activeSev = "all";
+  $("example-banner").hidden = !current.example;
   $("error").hidden = true;
   $("empty").hidden = true;
   $("report").hidden = false;
 
   const s = current.summary;
-  $("r-root").textContent = current.root || "relatório";
+  const root = current.root || "relatório";
+  $("r-root").textContent = root === "~" ? "Pasta do usuário (~)" : root;
   const when = current.generated_at ? new Date(current.generated_at).toLocaleString("pt-BR") : "";
   $("r-sub").textContent = [current.host && `Máquina: ${current.host}`, when,
     current.version && `hashscan ${current.version}`].filter(Boolean).join(" · ");
@@ -104,7 +106,9 @@ function render() {
   const rows = list.map((f) => {
     const sev = topSeverity(f);
     const reasons = f.findings.map((x) => el("span", { class: "reason" },
-      x.detail || x.type, x.rule ? el("span", { class: "rule" }, ` (${x.rule})`) : ""));
+      el("button", { class: "rule-btn", type: "button", title: "O que é isso?",
+        onclick: () => explain(x) }, ruleTitle(x)),
+      el("span", { class: "rule" }, ` ${x.rule || "hash"}`)));
     const copy = el("button", { class: "copy", type: "button", title: "Copiar SHA-256",
       onclick: (e) => { navigator.clipboard?.writeText(f.sha256); e.currentTarget.textContent = "copiado"; } }, "copiar");
     return el("tr", {},
@@ -115,6 +119,41 @@ function render() {
       el("td", { class: "hash", title: f.sha256 }, `${(f.sha256 || "").slice(0, 12)}…`, copy));
   });
   $("rows").replaceChildren(...rows);
+}
+
+// --- explicação das regras -------------------------------------------------
+function ruleKey(finding) {
+  return finding.type === "hash" ? "hash" : (finding.rule || "");
+}
+
+function ruleTitle(finding) {
+  const info = (window.HASHSCAN_REGRAS || {})[ruleKey(finding)];
+  return info ? info.titulo : (finding.detail || finding.rule || finding.type);
+}
+
+function explain(finding) {
+  const info = (window.HASHSCAN_REGRAS || {})[ruleKey(finding)] || {
+    titulo: finding.rule || "Regra personalizada",
+    procura: "Regra que não faz parte das regras embutidas do hashscan (provavelmente adicionada com --rules).",
+    falso: "Depende de como a regra foi escrita.",
+    fazer: "Veja o arquivo .yar da regra para entender o que ela procura.",
+  };
+  const sev = finding.severity || "unknown";
+  $("rd-sev").className = `sev ${sev}`;
+  $("rd-sev").textContent = SEV_LABEL[sev] || sev;
+  $("rd-title").textContent = info.titulo;
+  $("rd-rule").textContent = ruleKey(finding) || finding.type;
+  $("rd-procura").textContent = info.procura;
+  $("rd-falso").textContent = info.falso;
+  $("rd-fazer").textContent = info.fazer;
+  $("rd-detail").textContent = finding.detail ? `Neste arquivo: ${finding.detail}` : "";
+  $("rule-dialog").showModal();
+}
+
+function showExample() {
+  if (!window.HASHSCAN_EXEMPLO) return;
+  history.replaceState(null, "", `${location.pathname}#exemplo`);
+  show(window.HASHSCAN_EXEMPLO);
 }
 
 function fail(err) {
@@ -129,6 +168,10 @@ async function readFile(file) {
 // --- eventos ---------------------------------------------------------------
 document.addEventListener("DOMContentLoaded", async () => {
   $("search").addEventListener("input", () => current && render());
+  for (const b of document.querySelectorAll("[data-exemplo]")) b.addEventListener("click", showExample);
+  $("rule-dialog").addEventListener("click", (e) => {  // clicar fora fecha
+    if (e.target === e.currentTarget) e.currentTarget.close();
+  });
   $("file").addEventListener("change", (e) => e.target.files[0] && readFile(e.target.files[0]));
 
   let depth = 0;
@@ -141,6 +184,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (f) readFile(f);
   });
 
+  if (location.hash === "#exemplo") showExample();
   const m = location.hash.match(/^#r=([A-Za-z0-9_-]+)$/);
   if (m) {
     // Tira os dados do endereço (e do histórico) assim que forem lidos.

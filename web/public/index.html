@@ -7,13 +7,19 @@
   <title>hashscan · painel</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B0B14'/%3E%3Cpath d='M10 9v14M22 9v14M7 13h18M7 19h18' stroke='%2300D8FF' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
+  <script src="/regras.js" defer></script>
+  <script src="/exemplo.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
   <header class="top">
     <div class="wrap top-in">
-      <div class="brand"><span class="logo">#</span> hashscan <span class="tag">painel</span></div>
-      <label class="btn ghost" for="file">Abrir relatório…</label>
+      <a class="brand" href="/"><span class="logo">#</span> hashscan <span class="tag">painel</span></a>
+      <nav class="nav">
+        <a href="/como-funciona">Como funciona</a>
+        <button class="btn ghost" type="button" data-exemplo>Ver exemplo</button>
+        <label class="btn ghost" for="file">Abrir relatório…</label>
+      </nav>
       <input id="file" type="file" accept=".json,application/json" hidden>
     </div>
   </header>
@@ -23,11 +29,19 @@
       <h1>Arraste um relatório aqui</h1>
       <p>Rode o <strong>hashscan agente</strong> no seu computador: ao terminar, ele abre este painel com o resultado.
          Você também pode arrastar um relatório <code>.json</code> salvo pelo agente ou pelo <code>hashscan scan --json</code>.</p>
+      <p class="actions">
+        <button class="btn primary" type="button" data-exemplo>Ver um relatório de exemplo</button>
+        <a class="btn ghost" href="/como-funciona">Como funciona</a>
+      </p>
       <p class="privacy">🔒 Nada é enviado nem salvo na nuvem. O resultado chega pelo endereço, depois do <code>#</code>
          (parte que o navegador nunca envia ao servidor), ou pelo arquivo que você abrir. Ao fechar a aba, ele some.</p>
     </section>
 
     <section id="report" hidden>
+      <p id="example-banner" class="example-banner" hidden>
+        Relatório de <strong>exemplo</strong>: arquivos, hashes e máquina fictícios.
+        Clique no nome de uma regra para ver a explicação.
+      </p>
       <div class="meta">
         <h1 id="r-root"></h1>
         <p id="r-sub" class="muted"></p>
@@ -65,5 +79,20 @@
     hashscan é um projeto de estudo e <strong>não é antivírus</strong>. Um alerta quer dizer "vale olhar", não "é vírus".
   </footer>
   <div id="dropzone" class="dropzone" hidden>Solte o relatório</div>
+
+  <dialog id="rule-dialog" aria-labelledby="rd-title">
+    <form method="dialog" class="rd">
+      <header class="rd-head">
+        <span id="rd-sev" class="sev"></span>
+        <h2 id="rd-title"></h2>
+        <button class="rd-close" value="close" aria-label="Fechar">×</button>
+      </header>
+      <p class="rd-rule"><code id="rd-rule"></code></p>
+      <h3>O que procura</h3><p id="rd-procura"></p>
+      <h3>Pode ser falso positivo?</h3><p id="rd-falso"></p>
+      <h3>O que fazer</h3><p id="rd-fazer"></p>
+      <p id="rd-detail" class="muted small"></p>
+    </form>
+  </dialog>
 </body>
 </html>

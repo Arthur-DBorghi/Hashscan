@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Como funciona · hashscan</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B0B14'/%3E%3Cpath d='M10 9v14M22 9v14M7 13h18M7 19h18' stroke='%2300D8FF' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/"><span class="logo">#</span> hashscan <span class="tag">painel</span></a>
+      <nav class="nav">
+        <a href="/como-funciona" aria-current="page">Como funciona</a>
+        <a class="btn ghost" href="/#exemplo">Ver exemplo</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap doc">
+    <h1>Como funciona</h1>
+    <p class="lead">O hashscan é um scanner de arquivos feito para estudo. Um agente roda no seu computador,
+      analisa uma pasta e mostra o resultado neste painel, <strong>sem enviar nem guardar nada na nuvem</strong>.</p>
+
+    <h2>Três camadas de detecção</h2>
+    <div class="layers">
+      <div class="layer"><h3><span class="n">1</span> Hash conhecido</h3>
+        <p>Calcula o SHA-256 de cada arquivo e compara com a lista pública do MalwareBazaar. Pega cópias exatas de malware já catalogado.</p></div>
+      <div class="layer"><h3><span class="n">2</span> Regras YARA-X</h3>
+        <p>Procura padrões dentro de arquivos pequenos: PowerShell codificado, script que baixa e executa, o arquivo de teste EICAR.</p></div>
+      <div class="layer"><h3><span class="n">3</span> Heurísticas</h3>
+        <p>Olha o nome e os primeiros bytes: programa disfarçado de foto, extensão dupla, nome invertido (RTLO), texto que parece criptografado.</p></div>
+    </div>
+
+    <h2>Para onde vão os dados</h2>
+    <div class="diagram">
+      <svg viewBox="0 0 860 330" role="img" aria-labelledby="dg-t dg-d">
+        <title id="dg-t">Caminho dos dados no hashscan</title>
+        <desc id="dg-d">O agente analisa os arquivos no computador e salva o relatório completo lá. Ele abre o navegador com um resumo depois do símbolo #, parte do endereço que o navegador não envia ao servidor. A Cloudflare só entrega os arquivos da página.</desc>
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path class="d-head" d="M0 0L10 5L0 10z"/>
+          </marker>
+        </defs>
+
+        <rect class="d-zone" x="10" y="10" width="520" height="310" rx="14"/>
+        <text class="d-label" x="28" y="34">SEU COMPUTADOR</text>
+        <rect class="d-zone" x="560" y="10" width="290" height="310" rx="14"/>
+        <text class="d-label" x="578" y="34">INTERNET</text>
+
+        <rect class="d-box pc" x="30" y="56" width="200" height="96" rx="12"/>
+        <text class="d-title" x="46" y="86">Agente</text>
+        <text class="d-text" x="46" y="108">hash · YARA-X · heurísticas</text>
+        <text class="d-text" x="46" y="128">em processos separados</text>
+
+        <rect class="d-box pc" x="30" y="200" width="200" height="96" rx="12"/>
+        <text class="d-title" x="46" y="230">Relatório completo</text>
+        <text class="d-text" x="46" y="252">~\.hashscan\relatorios</text>
+        <text class="d-text" x="46" y="272">fica só no seu disco</text>
+
+        <rect class="d-box pc" x="300" y="128" width="210" height="96" rx="12"/>
+        <text class="d-title" x="316" y="158">Navegador</text>
+        <text class="d-text" x="316" y="180">painel/#r=resumo</text>
+        <text class="d-text" x="316" y="200">lido e montado aqui</text>
+
+        <rect class="d-box cloud" x="590" y="128" width="236" height="96" rx="12"/>
+        <text class="d-title" x="606" y="158">Cloudflare</text>
+        <text class="d-text" x="606" y="180">só HTML, CSS e JS</text>
+        <text class="d-text" x="606" y="200">sem banco, sem servidor</text>
+
+        <path class="d-arrow" d="M130 152 V198" marker-end="url(#ah)"/>
+        <path class="d-arrow" d="M230 104 C270 104 270 160 298 166" marker-end="url(#ah)"/>
+        <text class="d-text" x="244" y="96">resumo no #</text>
+
+        <path class="d-arrow" d="M588 166 H512" marker-end="url(#ah)"/>
+        <text class="d-text" x="520" y="156">página</text>
+
+        <path class="d-arrow no" d="M512 196 H588" marker-end="url(#ah)"/>
+        <text class="d-no" x="606" y="256">✕ o que vem depois do #</text>
+        <text class="d-no" x="606" y="274">nunca chega aqui</text>
+      </svg>
+    </div>
+    <p>O agente coloca um resumo (só os arquivos suspeitos) no endereço, depois do <code>#</code>.
+      Essa parte do endereço é usada só pelo navegador e não é enviada a nenhum servidor. A Cloudflare entrega apenas os arquivos da página.
+      Além disso, a página proíbe a si mesma de enviar dados (<code>connect-src 'none'</code> na política de segurança) e apaga o resumo do endereço assim que lê.</p>
+
+    <h2>Por que sem banco de dados</h2>
+    <p>Guardar resultados na nuvem exigiria login, um endpoint protegido e cuidado com dados pessoais (caminhos de arquivo mostram nomes de usuário e de pastas).
+      Para um projeto de estudo, a decisão foi não guardar nada: menos risco, custo zero e nada a proteger no servidor.</p>
+
+    <h2>Ficha técnica</h2>
+    <table class="facts">
+      <tr><td>Agente</td><td>Python, YARA-X, SQLite, tkinter; instalador .exe com PyInstaller + Inno Setup; a chave do abuse.ch fica criptografada pela DPAPI do Windows</td></tr>
+      <tr><td>Desempenho</td><td>Modos suave, equilibrado e rápido (vários processos, arquivos em lotes); exemplo real: 1.723 arquivos, 83 GB, 56 s</td></tr>
+      <tr><td>Painel</td><td>HTML, CSS e JavaScript puros na Cloudflare, sem dependências</td></tr>
+      <tr><td>Qualidade</td><td>Testes automatizados (pytest) no Windows e no Linux a cada mudança; o .exe roda um autoteste antes de virar instalador</td></tr>
+      <tr><td>Testes seguros</td><td>Nenhum malware de verdade: o EICAR é montado em pasta temporária e os hashes são plantados de propósito</td></tr>
+    </table>
+
+    <h2>Limitações</h2>
+    <ul>
+      <li><strong>Não é antivírus.</strong> Não protege em tempo real nem remove nada.</li>
+      <li>O hash só pega arquivos idênticos aos da lista: um byte diferente já escapa.</li>
+      <li>Poucas regras, escritas para estudo. Falsos positivos e negativos são esperados.</li>
+      <li>Não abre arquivos compactados (zip, Office com macro) para olhar dentro.</li>
+    </ul>
+
+    <p class="actions"><a class="btn primary" href="/#exemplo">Ver um relatório de exemplo</a></p>
+  </main>
+
+  <footer class="wrap foot muted">
+    hashscan é um projeto de estudo e <strong>não é antivírus</strong>. Um alerta quer dizer "vale olhar", não "é vírus".
+  </footer>
+</body>
+</html>
