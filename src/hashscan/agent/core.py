@@ -14,8 +14,8 @@ from .. import __version__
 from ..db import HashDB, default_db_path
 from ..feeds import fetch_malwarebazaar
 from ..paths import home_dir
-from ..scanner import ScanReport, scan
-from ..yara_engine import YaraEngine
+from ..parallel import mode_settings, scan_parallel
+from ..scanner import ScanReport
 
 PANEL_URL = "https://hashscan-painel.arthur-defborghi.workers.dev/"
 MAX_FLAGGED = 300           # quantos arquivos suspeitos vão para o painel
@@ -29,7 +29,7 @@ def config_path() -> Path:
 
 def load_config() -> dict:
     cfg = {"panel_url": PANEL_URL, "last_folder": str(Path.home() / "Downloads"),
-           "open_panel": True, "mask_paths": True}
+           "open_panel": True, "mask_paths": True, "mode": "suave"}
     try:
         cfg.update(json.loads(config_path().read_text(encoding="utf-8")))
     except (OSError, ValueError):
@@ -63,15 +63,13 @@ def update_db(auth_key: str, source: str = "recent") -> tuple[int, int]:
 
 
 # --- scan --------------------------------------------------------------------
-def run_scan(folder: Path, on_file=None) -> tuple[ScanReport, float]:
-    path = default_db_path()
-    db = HashDB(path) if path.exists() else None
+def run_scan(folder: Path, on_file=None, mode: str = "suave",
+             stop=None) -> tuple[ScanReport, float]:
+    """Escaneia em processos separados: a janela nunca trava, em nenhum modo."""
+    workers, priority = mode_settings(mode)
     started = time.monotonic()
-    try:
-        report = scan(Path(folder), on_file=on_file, hash_db=db, yara=YaraEngine())
-    finally:
-        if db:
-            db.close()
+    report = scan_parallel(Path(folder), workers=workers, priority=priority,
+                           db_path=default_db_path(), on_file=on_file, stop=stop)
     return report, time.monotonic() - started
 
 

@@ -10,6 +10,7 @@ from pathlib import Path
 from . import __version__
 from .db import HashDB, default_db_path
 from .feeds import fetch_malwarebazaar, get_auth_key, read_hashes_file
+from .parallel import MODES, mode_settings, scan_parallel
 from .progress import Progress
 from .scanner import scan
 from .yara_engine import RulesError, YaraEngine
@@ -58,6 +59,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--rules", type=Path, metavar="PASTA",
                         help="pasta com regras .yar/.yara (padrão: regras do hashscan)")
     p_scan.add_argument("--no-yara", action="store_true", help="não aplica regras YARA")
+    p_scan.add_argument("--modo", choices=MODES,
+                        help="suave (1 processo, prioridade baixa), equilibrado ou rapido "
+                             "(vários processos). Sem isso, roda num processo só.")
+    p_scan.add_argument("-j", "--workers", type=int, metavar="N",
+                        help="número de processos (sobrepõe o do --modo)")
 
     p_rules = sub.add_parser("rules", help="lista as regras YARA carregadas")
     p_rules.add_argument("--rules", type=Path, metavar="PASTA")
@@ -117,8 +123,20 @@ def cmd_scan(args) -> int:
 
     started = time.monotonic()
     try:
-        report = scan(args.path, excludes=excludes, max_size=args.max_size,
-                      on_file=on_file, hash_db=db, yara=yara)
+        if args.modo or args.workers:
+            workers, priority = mode_settings(args.modo or "rapido")
+            workers = max(1, args.workers or workers)
+            if db:
+                db.close()
+                db = None
+            report = scan_parallel(
+                args.path, workers=workers, priority=priority if args.modo else "normal",
+                excludes=excludes, max_size=args.max_size,
+                db_path=None if args.no_db else (args.db or default_db_path()),
+                rules_dir=args.rules, use_yara=not args.no_yara, on_file=on_file)
+        else:
+            report = scan(args.path, excludes=excludes, max_size=args.max_size,
+                          on_file=on_file, hash_db=db, yara=yara)
     finally:
         if db:
             db.close()
@@ -202,6 +220,8 @@ def cmd_rules(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    import multiprocessing
+    multiprocessing.freeze_support()
     args = build_parser().parse_args(argv)
     commands = {"scan": cmd_scan, "update-db": cmd_update_db, "db-info": cmd_db_info,
                 "rules": cmd_rules}

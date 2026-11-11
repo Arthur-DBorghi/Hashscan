@@ -25,6 +25,7 @@ class ScanReport:
     root: str
     files: list[FileResult] = field(default_factory=list)
     skipped: list[dict] = field(default_factory=list)
+    cancelled: bool = False
 
     @property
     def flagged(self) -> list[FileResult]:
@@ -35,6 +36,7 @@ class ScanReport:
             "tool": "hashscan",
             "version": __version__,
             "root": self.root,
+            "cancelled": self.cancelled,
             "summary": {
                 "scanned": len(self.files),
                 "skipped": len(self.skipped),
@@ -47,6 +49,30 @@ class ScanReport:
         }
 
 
+def analyze_file(
+    item: Path,
+    hash_db: HashDB | None = None,
+    yara: YaraEngine | None = None,
+) -> tuple[FileResult | None, list[dict]]:
+    """Analisa um arquivo. Retorna o resultado (ou None) e os avisos de "ignorado"."""
+    skipped: list[dict] = []
+    try:
+        result = FileResult(path=str(item), size=item.stat().st_size, sha256=sha256_file(item))
+    except OSError as e:
+        return None, [{"path": str(item), "reason": f"erro de leitura ({e.strerror})"}]
+    if hash_db is not None:
+        source = hash_db.lookup(result.sha256)
+        if source:
+            result.findings.append({"type": "hash", "severity": "high",
+                                    "detail": f"hash conhecido ({source})"})
+    if yara is not None:
+        try:
+            result.findings.extend(yara.scan_file(item))
+        except Exception as e:  # ScanError, TimeoutError: não derruba a varredura
+            skipped.append({"path": str(item), "reason": f"YARA falhou ({e})"})
+    return result, skipped
+
+
 def scan(
     root: Path,
     excludes: tuple[str, ...] = DEFAULT_EXCLUDES,
@@ -55,30 +81,16 @@ def scan(
     hash_db: HashDB | None = None,
     yara: YaraEngine | None = None,
 ) -> ScanReport:
+    """Varredura no próprio processo (usada pelo CLI quando --workers não é passado)."""
     report = ScanReport(root=str(root))
     for item in iter_files(root, excludes, max_size):
         if isinstance(item, SkippedFile):
             report.skipped.append({"path": str(item.path), "reason": item.reason})
             continue
-        try:
-            result = FileResult(
-                path=str(item),
-                size=item.stat().st_size,
-                sha256=sha256_file(item),
-            )
-        except OSError as e:
-            report.skipped.append({"path": str(item), "reason": f"erro de leitura ({e.strerror})"})
+        result, skipped = analyze_file(item, hash_db, yara)
+        report.skipped.extend(skipped)
+        if result is None:
             continue
-        if hash_db is not None:
-            source = hash_db.lookup(result.sha256)
-            if source:
-                result.findings.append({"type": "hash", "severity": "high",
-                                        "detail": f"hash conhecido ({source})"})
-        if yara is not None:
-            try:
-                result.findings.extend(yara.scan_file(item))
-            except Exception as e:  # ScanError, TimeoutError: não derruba a varredura
-                report.skipped.append({"path": str(item), "reason": f"YARA falhou ({e})"})
         report.files.append(result)
         if on_file:
             on_file(result)

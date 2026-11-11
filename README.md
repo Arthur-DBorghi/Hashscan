@@ -21,7 +21,7 @@ Para quem não quer usar o terminal: baixe o instalador `hashscan-agente-setup-*
 Não precisa de administrador.
 
 1. Na primeira vez, ele pede a **Auth-Key do abuse.ch** e guarda criptografada pelo Windows (DPAPI), só para o seu usuário.
-2. **Atualizar base** baixa a lista de hashes; **Escanear** varre a pasta escolhida.
+2. **Atualizar base** baixa a lista de hashes; **Escanear** varre a pasta escolhida, na intensidade escolhida (**Suave** por padrão, **Equilibrado** ou **Rápido**). O scan roda em processos separados, então a janela não trava; **Parar** interrompe e mostra o resultado parcial.
 3. Ao terminar, salva o relatório em `C:\Users\<você>\.hashscan\relatorios` e abre o **painel web** com o resultado.
 
 > O Windows SmartScreen pode avisar "o Windows protegeu o computador", porque o instalador não tem assinatura digital (paga). Clique em **Mais informações → Executar assim mesmo**.
@@ -46,7 +46,19 @@ hashscan scan ./pasta -q --json r.json    # só o resumo; relatório completo em
 hashscan scan ./pasta --exclude "*.log" --max-size 50M
 hashscan scan ./pasta --no-db             # só YARA
 hashscan scan ./pasta --no-yara           # só hash
+hashscan scan ./pasta --modo suave        # 1 processo, prioridade baixa (PC continua leve)
+hashscan scan ./pasta --modo rapido       # todos os núcleos menos um
+hashscan scan ./pasta -j 4                # escolhe o número de processos
 ```
+
+### Intensidade
+| Modo | Processos | Prioridade |
+|---|---|---|
+| `suave` | 1 | modo de fundo do Windows (CPU e disco baixos) |
+| `equilibrado` | metade dos núcleos | abaixo do normal |
+| `rapido` | núcleos − 1 | normal |
+
+Usa processos, não threads: o YARA-X segura o GIL do Python, então threads não aceleram. Os arquivos vão em lotes (32 arquivos ou 64 MB) para reduzir o custo de comunicação. Em teste com 3.000 arquivos e 2 núcleos: 1,6 s num processo, 0,8 s com 2.
 
 ### Códigos de saída
 | Código | Significado |
@@ -112,6 +124,7 @@ src/hashscan/
   feeds.py        download e leitura das listas (TXT, CSV, ZIP)
   yara_engine.py  compila as regras e escaneia com YARA-X
   progress.py     linha de progresso (só em terminal)
+  parallel.py     scan em vários processos, modos suave/equilibrado/rápido
   credentials.py  guarda a Auth-Key (DPAPI no Windows)
   agent/          agente com janela (core.py = lógica, gui.py = tkinter)
 packaging/        PyInstaller + Inno Setup (instalador .exe)

@@ -35,8 +35,12 @@ def extract_hashes(lines: Iterable[str]) -> Iterator[str]:
 
 
 class HashDB:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, readonly: bool = False):
         self.path = Path(path)
+        if readonly:
+            # Vários processos lendo ao mesmo tempo, sem travar a base.
+            self.conn = sqlite3.connect(f"{self.path.resolve().as_uri()}?mode=ro", uri=True)
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(self.path)
         self.conn.executescript(
