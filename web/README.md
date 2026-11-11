@@ -14,9 +14,10 @@ Mesmo assim: **nunca** fazer upgrade nem cadastrar pagamento para Workers.
 2. Escolha `Arthur-DBorghi/Hashscan`.
 3. Configure:
    - **Project name:** `hashscan-painel`
-   - **Root directory (Path):** `web`
+   - **Root directory (Path):** vazio (o `wrangler.jsonc` fica na raiz do repositório e aponta para `web/public`)
    - **Build command:** vazio
    - **Deploy command:** `npx wrangler deploy`
+   - **Build watch paths (opcional):** `web/*` e `wrangler.jsonc`, para não publicar a cada mudança no Python
 4. Salve. A cada push no `main` que mexer em `web/`, ele publica sozinho em
    `https://hashscan-painel.<seu-subdominio>.workers.dev`.
 
