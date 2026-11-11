@@ -15,6 +15,7 @@ import multiprocessing as mp
 import os
 import sys
 import threading
+import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from pathlib import Path
 
@@ -85,11 +86,13 @@ def scan_parallel(
     use_yara: bool = True,
     on_file=None,
     stop: threading.Event | None = None,
+    on_progress=None,
 ) -> ScanReport:
     """Igual a scanner.scan, mas em `workers` processos.
 
-    `stop`: se for acionado, para de distribuir arquivos e devolve o que já foi
-    analisado (report.cancelled = True).
+    `stop`: se for acionado, encerra os processos na hora (sem esperar arquivos
+    grandes terminarem) e devolve o que já foi analisado (report.cancelled = True).
+    `on_progress(dict)`: chamado ~2x por segundo com contagens e arquivos em análise.
     """
     report = ScanReport(root=str(root))
     report.cancelled = False
@@ -99,50 +102,96 @@ def scan_parallel(
 
     ctx = mp.get_context("spawn")  # igual no Windows e no Linux
     in_flight = workers * 2  # limita a fila: pouca memória e o "Parar" responde rápido
-    pending = set()
-    batch: list[str] = []
+    pending: dict = {}  # future -> [(caminho, tamanho), ...]
+    batch: list[tuple[str, int]] = []
     batch_bytes = 0
+    stats = {"listed_files": 0, "listed_bytes": 0, "done_files": 0, "done_bytes": 0,
+             "listing_done": False, "in_flight": []}
+    last_progress = 0.0
+
+    def progress(force: bool = False):
+        nonlocal last_progress
+        if on_progress is None:
+            return
+        now = time.monotonic()
+        if not force and now - last_progress < 0.5:
+            return
+        last_progress = now
+        flying = sorted((f for files in pending.values() for f in files),
+                        key=lambda f: -f[1])
+        on_progress(dict(stats, in_flight=flying[:5], in_flight_count=len(flying)))
+
+    def stopped() -> bool:
+        return stop is not None and stop.is_set()
 
     def drain(block: bool):
-        nonlocal pending
+        """Recolhe lotes prontos. Bloqueando, acorda a cada 0,5 s para checar o Parar."""
         if not pending:
             return
-        done, pending = wait(pending, timeout=None if block else 0, return_when=FIRST_COMPLETED)
+        while True:
+            done, _ = wait(list(pending), timeout=0.5 if block else 0,
+                           return_when=FIRST_COMPLETED)
+            if done or not block or stopped():
+                break
+            progress()
         for fut in done:
+            files = pending.pop(fut)
+            stats["done_files"] += len(files)
+            stats["done_bytes"] += sum(size for _, size in files)
             for result, skipped in fut.result():
                 report.skipped.extend(skipped)
                 if result is not None:
                     report.files.append(result)
                     if on_file:
                         on_file(result)
+        progress()
+
+    def submit(pool):
+        nonlocal batch, batch_bytes
+        fut = pool.submit(_analyze_batch, [path for path, _ in batch])
+        pending[fut] = batch
+        batch, batch_bytes = [], 0
 
     with ProcessPoolExecutor(max_workers=workers, mp_context=ctx, initializer=_init_worker,
                              initargs=(db_arg, str(rules_dir) if rules_dir else None,
                                        use_yara, priority)) as pool:
         for item in iter_files(Path(root), excludes, max_size):
-            if stop is not None and stop.is_set():
-                report.cancelled = True
+            if stopped():
                 break
             if isinstance(item, SkippedFile):
                 report.skipped.append({"path": str(item.path), "reason": item.reason})
                 continue
-            batch.append(str(item))
             try:
-                batch_bytes += item.stat().st_size
+                size = item.stat().st_size
             except OSError:
-                pass
+                size = 0
+            batch.append((str(item), size))
+            batch_bytes += size
+            stats["listed_files"] += 1
+            stats["listed_bytes"] += size
             if len(batch) >= BATCH_FILES or batch_bytes >= BATCH_BYTES:
-                pending.add(pool.submit(_analyze_batch, batch))
-                batch, batch_bytes = [], 0
-                while len(pending) >= in_flight:
+                submit(pool)
+                while len(pending) >= in_flight and not stopped():
                     drain(block=True)
-        if batch and not report.cancelled:
-            pending.add(pool.submit(_analyze_batch, batch))
-        if report.cancelled:
+            progress()
+        if batch and not stopped():
+            submit(pool)
+        stats["listing_done"] = not stopped()
+        progress(force=True)
+        while pending and not stopped():
+            drain(block=True)
+
+        if stopped() and (pending or not stats["listing_done"]):
+            report.cancelled = True
+            # Encerra os processos na hora: um arquivo de vários GB não segura o Parar.
             for fut in pending:
                 fut.cancel()
-            pending = {f for f in pending if not f.cancelled()}
-        while pending:
-            drain(block=True)
+            for proc in list((getattr(pool, "_processes", None) or {}).values()):
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+            pool.shutdown(wait=True, cancel_futures=True)
+        progress(force=True)
     report.files.sort(key=lambda f: f.path)  # ordem estável, igual à versão sem processos
     return report

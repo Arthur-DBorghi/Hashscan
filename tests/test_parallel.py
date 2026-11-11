@@ -77,3 +77,68 @@ def test_cli_modo(pasta, capsys):
     assert main(["scan", str(p), "--modo", "suave", "--db", str(db), "-q"]) == 1
     assert main(["scan", str(p), "-j", "2", "--db", str(db), "-q"]) == 1
     assert "62 arquivo(s)" in capsys.readouterr().err
+
+
+def test_onze_processos_terminam_e_nao_sobram(pasta):
+    import multiprocessing
+    p, db = pasta
+    eventos = []
+    rep = scan_parallel(p, workers=11, db_path=db, on_progress=eventos.append)
+    assert len(rep.files) == 62 and rep.cancelled is False
+    assert multiprocessing.active_children() == []
+    final = eventos[-1]
+    assert final["listing_done"] and final["done_files"] == final["listed_files"] == 62
+    assert final["in_flight_count"] == 0
+
+
+def test_parar_nao_espera_arquivo_pesado(tmp_path):
+    """Um arquivo lento de analisar não pode segurar o Parar."""
+    import time
+    regras = tmp_path / "regras"
+    regras.mkdir()
+    (regras / "lenta.yar").write_text('rule Lenta { strings: $r = /a[^b]{0,400}b/ condition: $r }')
+    pasta = tmp_path / "p"
+    pasta.mkdir()
+    (pasta / "pesado.bin").write_bytes(b"a" * (150 * 1024 * 1024))
+    stop = threading.Event()
+    vistos = []
+
+    def on_progress(st):
+        vistos.append(st)
+        if st["in_flight_count"] and not stop.is_set():
+            threading.Timer(1.0, stop.set).start()
+
+    t0 = time.monotonic()
+    rep = scan_parallel(pasta, workers=1, rules_dir=regras, on_progress=on_progress, stop=stop)
+    dur = time.monotonic() - t0
+    assert rep.cancelled is True
+    assert dur < 6, f"Parar demorou {dur:.1f} s"
+    assert any(v["in_flight"] and v["in_flight"][0][0].endswith("pesado.bin") for v in vistos)
+
+
+def test_arquivo_so_na_nuvem_e_pulado(tmp_path, monkeypatch):
+    import os
+    from hashscan import walker
+    pasta = tmp_path / "p"
+    pasta.mkdir()
+    (pasta / "local.txt").write_text("a")
+    (pasta / "nuvem.docx").write_text("b")
+    real_stat = walker.Path.stat
+
+    class FakeStat:
+        def __init__(self, st, attrs):
+            self._st, self.st_file_attributes = st, attrs
+
+        def __getattr__(self, k):
+            return getattr(self._st, k)
+
+    def fake_stat(self, *a, **k):
+        st = real_stat(self, *a, **k)
+        return FakeStat(st, 0x00400000 if self.name == "nuvem.docx" else 0x20)
+
+    monkeypatch.setattr(walker.Path, "stat", fake_stat)
+    itens = list(walker.iter_files(pasta))
+    nomes = [i.name for i in itens if isinstance(i, os.PathLike)]
+    pulados = [i for i in itens if isinstance(i, walker.SkippedFile)]
+    assert nomes == ["local.txt"]
+    assert pulados[0].reason == "só na nuvem (não baixado)"

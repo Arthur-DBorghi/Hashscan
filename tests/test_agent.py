@@ -125,3 +125,22 @@ def test_janela_abre_e_fecha():
     app = AgentApp(root)
     assert "chave salva" in app.status.get()
     root.destroy()
+
+
+def test_texto_de_progresso():
+    st = {"listed_files": 3514, "listed_bytes": 83 * 1024**3, "done_files": 3500,
+          "done_bytes": 60 * 1024**3, "listing_done": True,
+          "in_flight": [("C:/x/disco.vhdx", 20 * 1024**3)], "in_flight_count": 14}
+    t = core.progress_text(st, 125)
+    assert t.startswith("02:05")
+    assert "3500 de 3514 arquivos" in t and "72%" in t
+    assert "disco.vhdx (20,0 GB)" in t
+    st["listing_done"] = False
+    assert "encontrados até agora" in core.progress_text(st, 1)
+
+
+def test_resumo_dos_ignorados():
+    r = ScanReport(root="/x", skipped=[{"path": "a", "reason": "só na nuvem (não baixado)"},
+                                       {"path": "b", "reason": "só na nuvem (não baixado)"},
+                                       {"path": "c", "reason": "sem acesso (Permission denied)"}])
+    assert core.skipped_summary(r) == {"só na nuvem": 2, "sem acesso": 2 - 1}

@@ -3,6 +3,7 @@
 import queue
 import sys
 import threading
+import time
 import tkinter as tk
 import webbrowser
 from pathlib import Path
@@ -68,6 +69,8 @@ class AgentApp:
         self.events: queue.Queue = queue.Queue()
         self.busy = False
         self.last_link: str | None = None
+        self.closing = False
+        self.scan_started: float | None = None
         self.last_report_path: Path | None = None
 
         root.title(f"hashscan · agente {__version__}")
@@ -130,6 +133,7 @@ class AgentApp:
 
         self.refresh_status()
         self.write("Pronto. Escolha uma pasta e clique em Escanear.\n", "dim")
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(100, self._poll)
         if load_key() is None:
             root.after(300, lambda: self.change_key(first_run=True))
@@ -169,7 +173,10 @@ class AgentApp:
         self.btn_scan.config(state=state)
         self.btn_db.config(state=state)
         self.btn_stop.config(state="normal" if busy else "disabled")
-        (self.progress.start if busy else self.progress.stop)(12)
+        self.progress.stop()
+        self.progress.config(mode="indeterminate", value=0)
+        if busy:
+            self.progress.start(12)
 
     def run_in_thread(self, func, *args):
         def target():
@@ -186,11 +193,19 @@ class AgentApp:
                 kind, value = self.events.get_nowait()
                 if kind == "file":
                     self.status.set(value)
+                elif kind == "progress":
+                    self.show_progress(value)
                 elif kind == "done":
                     self.set_busy(False)
+                    if self.closing:
+                        self.root.destroy()
+                        return
                     value()
                 elif kind == "error":
                     self.set_busy(False)
+                    if self.closing:
+                        self.root.destroy()
+                        return
                     self.refresh_status()
                     self.write(f"\nErro: {value}\n", "high")
                     messagebox.showerror("hashscan", str(value))
@@ -199,6 +214,27 @@ class AgentApp:
         self.root.after(100, self._poll)
 
     # --- ações ---------------------------------------------------------------
+    def show_progress(self, st: dict):
+        if self.scan_started is None:
+            return
+        self.status.set(core.progress_text(st, time.monotonic() - self.scan_started))
+        if st["listing_done"] and st["listed_bytes"]:
+            # Já sabemos o total: a barra passa a mostrar o quanto falta.
+            if str(self.progress.cget("mode")) != "determinate":
+                self.progress.stop()
+                self.progress.config(mode="determinate", maximum=100)
+            self.progress["value"] = 100 * st["done_bytes"] / st["listed_bytes"]
+
+    def on_close(self):
+        if not self.busy:
+            self.root.destroy()
+            return
+        if messagebox.askyesno("hashscan", "Há um scan em andamento.\n"
+                               "Parar, salvar o resultado parcial e fechar?"):
+            self.closing = True
+            self.stop_event.set()
+            self.status.set("Encerrando…")
+
     def choose(self):
         folder = filedialog.askdirectory(initialdir=self.folder.get() or str(Path.home()))
         if folder:
@@ -243,17 +279,12 @@ class AgentApp:
         mode = self.mode.get()
         self.write(f"\nEscaneando {folder} (modo {MODE_LABELS[mode].lower()})…\n", "dim")
         self.stop_event.clear()
-        counter = {"n": 0, "flagged": 0}
-
-        def on_file(result):
-            counter["n"] += 1
-            counter["flagged"] += bool(result.findings)
-            if counter["n"] % 25 == 0:
-                self.events.put(("file", f"{counter['n']} arquivo(s), {counter['flagged']} "
-                                         f"suspeito(s)… {result.path}"))
+        self.scan_started = time.monotonic()
 
         def work():
-            report, elapsed = core.run_scan(folder, on_file, mode, self.stop_event)
+            report, elapsed = core.run_scan(
+                folder, None, mode, self.stop_event,
+                on_progress=lambda st: self.events.put(("progress", st)))
             path = core.save_report(report, elapsed)
             link = core.panel_link(report, elapsed, self.cfg)
             return lambda: self.scan_finished(report, elapsed, path, link)
@@ -276,8 +307,13 @@ class AgentApp:
                 self.write(f"[!] {sev.upper():<6} ", sev)
                 self.write(f"{f.path}\n         {x['detail']}\n")
         s = report.to_dict()["summary"]
-        self.write(f"\n{s['scanned']} arquivo(s) em {elapsed:.1f} s, {s['skipped']} ignorado(s), "
-                   f"{s['flagged']} suspeito(s).\nRelatório salvo em {path}\n")
+        mins, secs = divmod(int(elapsed), 60)
+        self.write(f"\n{s['scanned']} arquivo(s) em {mins:02d}:{secs:02d}, {s['skipped']} ignorado(s), "
+                   f"{s['flagged']} suspeito(s).\n")
+        for reason, n in sorted(core.skipped_summary(report).items(), key=lambda kv: -kv[1]):
+            self.write(f"  ignorados — {reason}: {n}\n", "dim")
+        self.write(f"Relatório salvo em {path}\n")
+        self.scan_started = None
         self.last_link, self.last_report_path = link, path
         self.btn_panel.config(state="normal")
         if self.open_after.get():

@@ -64,12 +64,13 @@ def update_db(auth_key: str, source: str = "recent") -> tuple[int, int]:
 
 # --- scan --------------------------------------------------------------------
 def run_scan(folder: Path, on_file=None, mode: str = "suave",
-             stop=None) -> tuple[ScanReport, float]:
+             stop=None, on_progress=None) -> tuple[ScanReport, float]:
     """Escaneia em processos separados: a janela nunca trava, em nenhum modo."""
     workers, priority = mode_settings(mode)
     started = time.monotonic()
     report = scan_parallel(Path(folder), workers=workers, priority=priority,
-                           db_path=default_db_path(), on_file=on_file, stop=stop)
+                           db_path=default_db_path(), on_file=on_file, stop=stop,
+                           on_progress=on_progress)
     return report, time.monotonic() - started
 
 
@@ -80,6 +81,41 @@ def save_report(report: ScanReport, elapsed: float) -> Path:
     path = reports_dir() / f"relatorio-{datetime.now():%Y%m%d-%H%M%S}.json"
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     return path
+
+
+def format_bytes(n: float) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}".replace(".", ",")
+        n /= 1024
+    return f"{n:.1f} TB"
+
+
+def progress_text(st: dict, elapsed: float) -> str:
+    """Texto da linha de status durante o scan."""
+    mins, secs = divmod(int(elapsed), 60)
+    parts = [f"{mins:02d}:{secs:02d}"]
+    if st["listing_done"]:
+        pct = 100 * st["done_bytes"] / st["listed_bytes"] if st["listed_bytes"] else 100
+        parts.append(f"{st['done_files']} de {st['listed_files']} arquivos "
+                     f"({format_bytes(st['done_bytes'])} de {format_bytes(st['listed_bytes'])}, "
+                     f"{pct:.0f}%)")
+    else:
+        parts.append(f"{st['done_files']} analisados, {st['listed_files']} encontrados até agora "
+                     f"({format_bytes(st['listed_bytes'])})")
+    if st.get("in_flight"):
+        name, size = st["in_flight"][0]
+        parts.append(f"em análise: {st['in_flight_count']} · maior: {Path(name).name} "
+                     f"({format_bytes(size)})")
+    return " · ".join(parts)
+
+
+def skipped_summary(report: ScanReport) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for s in report.skipped:
+        reason = s["reason"].split(" (")[0]
+        out[reason] = out.get(reason, 0) + 1
+    return out
 
 
 # --- painel ------------------------------------------------------------------
