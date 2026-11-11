@@ -127,6 +127,7 @@ class AgentApp:
         self.log.pack(fill="both", expand=True, padx=12, pady=(0, 12))
         self.log.tag_config("high", foreground="#c62828")
         self.log.tag_config("medium", foreground="#e67e00")
+        self.log.tag_config("low", foreground="#2e7d32")
         self.log.tag_config("info", foreground="#1565c0")
         self.log.tag_config("dim", foreground="#777777")
         self.log.config(state="disabled")

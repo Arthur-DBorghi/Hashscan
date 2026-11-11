@@ -4,6 +4,7 @@ Scanner de arquivos feito para **estudo e portfólio**. Varre uma pasta e aponta
 
 1. **Hash conhecido:** compara o SHA-256 de cada arquivo com a lista pública do MalwareBazaar.
 2. **Regras YARA-X:** procura padrões como PowerShell codificado ou script que baixa e executa.
+3. **Heurísticas:** nome enganoso, programa disfarçado de documento e conteúdo que parece criptografado.
 
 > **Não é antivírus.** Não roda em tempo real, não remove ameaças e não substitui o Microsoft Defender ou similar. Um alerta quer dizer "vale olhar", não "é vírus".
 
@@ -96,6 +97,21 @@ Arquivos acima de 16 MB passam só pelo hash (`--yara-max-size` muda; `0` = sem 
 
 As regras de PowerShell e download também aparecem em ferramentas legítimas. A assinatura do EICAR fica dividida e em hexadecimal na regra, para o próprio antivírus não apagar o arquivo.
 
+## Heurísticas
+Olham o nome e o começo do arquivo (até 256 KB), sem regras YARA. `--no-heuristics` desliga.
+
+| Heurística | Severidade | O que procura |
+|---|---|---|
+| `Executavel_Disfarcado` | high | programa (Windows, Linux ou macOS) com extensão de documento, imagem ou mídia — ex.: `foto.jpg` que é `.exe` |
+| `Nome_Com_RTLO` | high | caractere invisível U+202E que inverte o nome na tela (`fatura‮fdp.exe` aparece como `fatura exe.pdf`) |
+| `Extensao_Dupla` | medium | `nota.pdf.exe` (o Windows esconde a última extensão) |
+| `Texto_Com_Conteudo_Aleatorio` | medium | `.txt`, `.csv`, `.ps1`… com entropia ≥ 7,5 — parece criptografado, como depois de um ransomware |
+| `Executavel_Empacotado` | low | programa com entropia ≥ 7,2 (compactado ou criptografado). Instaladores legítimos também são assim |
+
+**Entropia** (de Shannon) mede o quanto os bytes parecem aleatórios: 0 = sempre o mesmo byte, 8 = totalmente aleatório. Texto comum fica entre 3 e 5,5; zip, jpg e dados criptografados ficam perto de 8. Por isso a entropia só é usada em programas e em arquivos de texto: em imagem ou zip, ela é sempre alta.
+
+O tipo real do arquivo vem dos primeiros bytes ("magic numbers"): `MZ` + cabeçalho `PE` (Windows), `\x7fELF` (Linux), `FEEDFACE`/`FEEDFACF` (macOS). Um texto que só começa com "MZ" não é confundido com programa.
+
 ## Relatório JSON
 ```json
 {
@@ -125,6 +141,7 @@ src/hashscan/
   db.py           base de hashes em SQLite
   feeds.py        download e leitura das listas (TXT, CSV, ZIP)
   yara_engine.py  compila as regras e escaneia com YARA-X
+  heuristics.py   nome, tipo real (magic numbers) e entropia
   progress.py     linha de progresso (só em terminal)
   parallel.py     scan em vários processos, modos suave/equilibrado/rápido
   credentials.py  guarda a Auth-Key (DPAPI no Windows)
@@ -148,7 +165,6 @@ Os testes **nunca usam malware de verdade**: o EICAR é montado em tempo de exec
 - Não abre arquivos compactados (ZIP, Office com macro) para olhar dentro.
 
 ## Próximos passos
-- Heurísticas: entropia e "tipo real" do arquivo pelos primeiros bytes.
 - Histórico de scans no painel (só se der para manter de graça).
 
 ## Créditos

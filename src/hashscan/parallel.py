@@ -61,15 +61,16 @@ _worker: dict = {}
 
 
 def _init_worker(db_path: str | None, rules_dir: str | None, use_yara: bool, priority: str,
-                 yara_max_size: int | None = DEFAULT_MAX_SIZE):
+                 yara_max_size: int | None = DEFAULT_MAX_SIZE, use_heuristics: bool = True):
     set_priority(priority)
+    _worker["heur"] = use_heuristics
     _worker["db"] = HashDB(Path(db_path), readonly=True) if db_path else None
     _worker["yara"] = (YaraEngine(Path(rules_dir) if rules_dir else None, yara_max_size)
                        if use_yara else None)
 
 
 def _analyze_batch(paths: list[str]):
-    return [analyze_file(Path(p), _worker["db"], _worker["yara"]) for p in paths]
+    return [analyze_file(Path(p), _worker["db"], _worker["yara"], _worker["heur"]) for p in paths]
 
 
 BATCH_FILES = 32               # arquivos por lote enviado a um processo
@@ -90,6 +91,7 @@ def scan_parallel(
     stop: threading.Event | None = None,
     on_progress=None,
     yara_max_size: int | None = DEFAULT_MAX_SIZE,
+    use_heuristics: bool = True,
 ) -> ScanReport:
     """Igual a scanner.scan, mas em `workers` processos.
 
@@ -157,7 +159,8 @@ def scan_parallel(
 
     with ProcessPoolExecutor(max_workers=workers, mp_context=ctx, initializer=_init_worker,
                              initargs=(db_arg, str(rules_dir) if rules_dir else None,
-                                       use_yara, priority, yara_max_size)) as pool:
+                                       use_yara, priority, yara_max_size,
+                                       use_heuristics)) as pool:
         for item in iter_files(Path(root), excludes, max_size):
             if stopped():
                 break

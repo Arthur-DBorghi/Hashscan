@@ -7,6 +7,7 @@ from . import __version__
 from pathlib import Path
 
 from .db import HashDB
+from . import heuristics
 from .hashing import sha256_file
 from .yara_engine import YaraEngine
 from .walker import DEFAULT_EXCLUDES, SkippedFile, iter_files
@@ -53,6 +54,7 @@ def analyze_file(
     item: Path,
     hash_db: HashDB | None = None,
     yara: YaraEngine | None = None,
+    use_heuristics: bool = True,
 ) -> tuple[FileResult | None, list[dict]]:
     """Analisa um arquivo. Retorna o resultado (ou None) e os avisos de "ignorado"."""
     skipped: list[dict] = []
@@ -65,6 +67,11 @@ def analyze_file(
         if source:
             result.findings.append({"type": "hash", "severity": "high",
                                     "detail": f"hash conhecido ({source})"})
+    if use_heuristics:
+        try:
+            result.findings.extend(heuristics.analyze(item, result.size))
+        except OSError as e:
+            skipped.append({"path": str(item), "reason": f"heurística falhou ({e.strerror})"})
     if yara is not None and yara.accepts(result.size):
         try:
             result.findings.extend(yara.scan_file(item))
@@ -80,6 +87,7 @@ def scan(
     on_file=None,
     hash_db: HashDB | None = None,
     yara: YaraEngine | None = None,
+    use_heuristics: bool = True,
 ) -> ScanReport:
     """Varredura no próprio processo (usada pelo CLI quando --workers não é passado)."""
     report = ScanReport(root=str(root))
@@ -87,7 +95,7 @@ def scan(
         if isinstance(item, SkippedFile):
             report.skipped.append({"path": str(item.path), "reason": item.reason})
             continue
-        result, skipped = analyze_file(item, hash_db, yara)
+        result, skipped = analyze_file(item, hash_db, yara, use_heuristics)
         report.skipped.extend(skipped)
         if result is None:
             continue

@@ -59,6 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--rules", type=Path, metavar="PASTA",
                         help="pasta com regras .yar/.yara (padrão: regras do hashscan)")
     p_scan.add_argument("--no-yara", action="store_true", help="não aplica regras YARA")
+    p_scan.add_argument("--no-heuristics", action="store_true",
+                        help="não aplica as heurísticas (nome, tipo real, entropia)")
     p_scan.add_argument("--yara-max-size", type=_parse_size, default=16 * 1024**2, metavar="TAMANHO",
                         help="arquivos maiores só passam pelo hash (padrão: 16M; 0 = sem limite)")
     p_scan.add_argument("--modo", choices=MODES,
@@ -136,10 +138,12 @@ def cmd_scan(args) -> int:
                 excludes=excludes, max_size=args.max_size,
                 db_path=None if args.no_db else (args.db or default_db_path()),
                 rules_dir=args.rules, use_yara=not args.no_yara, on_file=on_file,
-                yara_max_size=args.yara_max_size or None)
+                yara_max_size=args.yara_max_size or None,
+                use_heuristics=not args.no_heuristics)
         else:
             report = scan(args.path, excludes=excludes, max_size=args.max_size,
-                          on_file=on_file, hash_db=db, yara=yara)
+                          on_file=on_file, hash_db=db, yara=yara,
+                          use_heuristics=not args.no_heuristics)
     finally:
         if db:
             db.close()
