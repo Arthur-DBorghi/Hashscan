@@ -9,3 +9,6 @@ report*.html
 /eicar*
 build/
 dist/
+dist-installer/
+.venv-build/
+*.spec

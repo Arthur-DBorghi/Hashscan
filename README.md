@@ -15,7 +15,21 @@ $ hashscan scan ./downloads
 Alertas: 1 high
 ```
 
-## Instalação
+## Agente para Windows (com janela)
+Para quem não quer usar o terminal: baixe o instalador `hashscan-agente-setup-*.exe`
+(gerado pelo GitHub Actions, em **Actions → agente-windows → Artifacts**) e instale.
+Não precisa de administrador.
+
+1. Na primeira vez, ele pede a **Auth-Key do abuse.ch** e guarda criptografada pelo Windows (DPAPI), só para o seu usuário.
+2. **Atualizar base** baixa a lista de hashes; **Escanear** varre a pasta escolhida.
+3. Ao terminar, salva o relatório em `C:\Users\<você>\.hashscan\relatorios` e abre o **painel web** com o resultado.
+
+> O Windows SmartScreen pode avisar "o Windows protegeu o computador", porque o instalador não tem assinatura digital (paga). Clique em **Mais informações → Executar assim mesmo**.
+
+## Painel web
+Página estática na Cloudflare (`web/`), sem banco e sem servidor: o resultado chega no endereço depois do `#`, que o navegador nunca envia ao servidor. Detalhes e como publicar em [web/README.md](web/README.md).
+
+## Instalação (linha de comando)
 Requer Python 3.10+.
 ```bash
 python -m venv .venv
@@ -98,6 +112,10 @@ src/hashscan/
   feeds.py        download e leitura das listas (TXT, CSV, ZIP)
   yara_engine.py  compila as regras e escaneia com YARA-X
   progress.py     linha de progresso (só em terminal)
+  credentials.py  guarda a Auth-Key (DPAPI no Windows)
+  agent/          agente com janela (core.py = lógica, gui.py = tkinter)
+packaging/        PyInstaller + Inno Setup (instalador .exe)
+web/              painel estático na Cloudflare
   rules/          regras .yar embutidas
 tests/
 ```
@@ -116,7 +134,7 @@ Os testes **nunca usam malware de verdade**: o EICAR é montado em tempo de exec
 
 ## Próximos passos
 - Heurísticas: entropia e "tipo real" do arquivo pelos primeiros bytes.
-- Agente que envia o resumo para um painel web (Cloudflare Workers + D1).
+- Histórico de scans no painel (só se der para manter de graça).
 
 ## Créditos
 - Motor de regras: [YARA-X](https://virustotal.github.io/yara-x/)

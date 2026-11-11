@@ -15,6 +15,7 @@ import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
+from .credentials import load_key
 from .db import extract_hashes
 
 # Confira os endereços na página de exportação (logado) se mudarem.
@@ -26,7 +27,8 @@ USER_AGENT = "hashscan (projeto de estudo)"
 
 
 def get_auth_key(cli_value: str | None) -> str | None:
-    return cli_value or os.environ.get("ABUSECH_AUTH_KEY")
+    """Ordem: --auth-key, variável ABUSECH_AUTH_KEY, chave salva pelo agente."""
+    return cli_value or os.environ.get("ABUSECH_AUTH_KEY") or load_key()
 
 
 def read_hashes_file(path: Path) -> Iterator[str]:

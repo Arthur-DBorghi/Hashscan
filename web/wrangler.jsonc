@@ -1,0 +1,12 @@
+{
+  // Painel do hashscan: só arquivos estáticos (sem "main", sem banco).
+  // Pedidos a arquivos estáticos não contam no limite diário do Workers Free.
+  "name": "hashscan-painel",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "single-page-application"
+  },
+  "workers_dev": true,
+  "previews": {}
+}

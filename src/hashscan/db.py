@@ -7,14 +7,16 @@ from collections.abc import Iterable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .paths import home_dir
+
 SHA256_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
 BATCH = 10_000
 
 
 def default_db_path() -> Path:
-    """HASHSCAN_DB, se definido; senão ~/.hashscan/hashes.db."""
+    """HASHSCAN_DB, se definido; senão <pasta do hashscan>/hashes.db."""
     env = os.environ.get("HASHSCAN_DB")
-    return Path(env) if env else Path.home() / ".hashscan" / "hashes.db"
+    return Path(env) if env else home_dir() / "hashes.db"
 
 
 def extract_hashes(lines: Iterable[str]) -> Iterator[str]:

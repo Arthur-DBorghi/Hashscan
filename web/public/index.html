@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>hashscan · painel</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B0B14'/%3E%3Cpath d='M10 9v14M22 9v14M7 13h18M7 19h18' stroke='%2300D8FF' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-in">
+      <div class="brand"><span class="logo">#</span> hashscan <span class="tag">painel</span></div>
+      <label class="btn ghost" for="file">Abrir relatório…</label>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="empty" class="drop">
+      <h1>Arraste um relatório aqui</h1>
+      <p>Rode o <strong>hashscan agente</strong> no seu computador: ao terminar, ele abre este painel com o resultado.
+         Você também pode arrastar um relatório <code>.json</code> salvo pelo agente ou pelo <code>hashscan scan --json</code>.</p>
+      <p class="privacy">🔒 Nada é enviado nem salvo na nuvem. O resultado chega pelo endereço, depois do <code>#</code>
+         (parte que o navegador nunca envia ao servidor), ou pelo arquivo que você abrir. Ao fechar a aba, ele some.</p>
+    </section>
+
+    <section id="report" hidden>
+      <div class="meta">
+        <h1 id="r-root"></h1>
+        <p id="r-sub" class="muted"></p>
+      </div>
+
+      <div class="cards">
+        <div class="card"><span id="c-scanned" class="num">0</span><span>escaneados</span></div>
+        <div class="card"><span id="c-flagged" class="num">0</span><span>suspeitos</span></div>
+        <div class="card"><span id="c-skipped" class="num">0</span><span>ignorados</span></div>
+        <div class="card"><span id="c-time" class="num">–</span><span>tempo</span></div>
+      </div>
+
+      <div class="toolbar">
+        <div id="filters" class="chips" role="group" aria-label="Filtrar por severidade"></div>
+        <input id="search" type="search" placeholder="Filtrar por arquivo ou regra…" aria-label="Filtrar">
+      </div>
+
+      <p id="truncated" class="warn" hidden></p>
+      <div id="ok" class="ok" hidden>✓ Nenhum arquivo suspeito encontrado.</div>
+
+      <div class="table-wrap">
+        <table id="table" hidden>
+          <thead><tr><th>Severidade</th><th>Arquivo</th><th>Motivo</th><th>Tamanho</th><th>SHA-256</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+
+      <p class="privacy small">🔒 Estes dados estão só neste navegador. Recarregar a página limpa o painel.</p>
+    </section>
+
+    <p id="error" class="error" hidden></p>
+  </main>
+
+  <footer class="wrap foot muted">
+    hashscan é um projeto de estudo e <strong>não é antivírus</strong>. Um alerta quer dizer "vale olhar", não "é vírus".
+  </footer>
+  <div id="dropzone" class="dropzone" hidden>Solte o relatório</div>
+</body>
+</html>
