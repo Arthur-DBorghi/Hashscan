@@ -35,3 +35,26 @@
     ],
   };
 })();
+
+// Scan "anterior" do mesmo PC e pasta, para demonstrar a comparação.
+(function () {
+  const ex = window.HASHSCAN_EXEMPLO;
+  ex.skipped_by_reason = { "só na nuvem": 3, "sem acesso": 1 };
+  ex.skipped = [
+    { path: "~\\OneDrive\\Fotos\\2025\\ferias.zip", reason: "só na nuvem (não baixado)" },
+    { path: "~\\OneDrive\\Documentos\\contrato.pdf", reason: "só na nuvem (não baixado)" },
+    { path: "~\\OneDrive\\Planilhas\\orcamento.xlsx", reason: "só na nuvem (não baixado)" },
+    { path: "~\\NTUSER.DAT", reason: "sem acesso (Permission denied)" },
+  ];
+  const keep = ["~\\Downloads\\ferramenta-portatil.exe", "~\\Downloads\\teste\\eicar.com",
+                "~\\AppData\\Local\\Temp\\atualizar.bat", "~\\Desktop\\instalar-impressora.ps1"];
+  const old = ex.flagged.filter((f) => keep.includes(f.path));
+  old.push({ path: "~\\Downloads\\codec-video-gratis.exe", size: 2097152, sha256: "9".repeat(64),
+    findings: [{ type: "hash", severity: "high", detail: "hash conhecido (malwarebazaar)" }] });
+  window.HASHSCAN_EXEMPLO_ANTERIOR = {
+    tool: "hashscan", version: "1.1.0", example: true,
+    generated_at: "2026-11-04T09:12:10-03:00", host: ex.host, root: ex.root, elapsed_s: 61.2,
+    summary: { scanned: 1690, skipped: 4, flagged: old.length, by_severity: {} },
+    flagged: old,
+  };
+})();

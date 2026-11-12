@@ -1,12 +1,28 @@
 "use strict";
 // Painel do hashscan. Tudo roda no navegador: não há fetch nem servidor.
 // O conteúdo é inserido sempre com textContent (caminhos de arquivo podem ter qualquer caractere).
+// O histórico fica no IndexedDB deste navegador; nada vai para a nuvem.
 
 const SEV = ["high", "medium", "low", "info", "unknown"];
 const SEV_LABEL = { high: "Alta", medium: "Média", low: "Baixa", info: "Info", unknown: "?" };
 const $ = (id) => document.getElementById(id);
-let current = null;
-let activeSev = "all";
+
+let current = null;        // relatório na tela (normalizado)
+let previous = null;       // scan anterior da mesma máquina e pasta (comparação)
+let newPaths = new Set();  // arquivos com alerta novo em relação ao anterior
+let activeSev = "all";     // "all", uma severidade ou "new"
+let view = "list";         // "list" ou "folders"
+const collapsed = new Set();
+
+const SKIP_INFO = {
+  "só na nuvem": "Arquivo do OneDrive (ou outra nuvem) que não está baixado. Não foi lido para não forçar o download.",
+  "sem acesso": "O sistema negou a leitura: arquivo protegido do Windows ou de outro usuário.",
+  "erro de leitura": "O arquivo estava em uso ou travado por outro programa.",
+  "maior que o limite": "Maior que o limite definido com --max-size.",
+  "link simbólico": "Atalho de sistema. Não é seguido para não sair da pasta nem entrar em loop.",
+  "YARA falhou": "As regras YARA não terminaram a tempo (10 s) ou deram erro. O hash e as heurísticas foram verificados mesmo assim.",
+  "heurística falhou": "Não foi possível ler o começo do arquivo para as heurísticas.",
+};
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -27,13 +43,29 @@ async function decodeFragment(b64url) {
   return JSON.parse(await new Response(stream).text());
 }
 
+const reasonKey = (reason) => String(reason || "").split(" (")[0];
+
 // Aceita o resumo do agente (flagged) ou o relatório completo do CLI (files).
+// Guarda só o necessário (o relatório do CLI pode ter milhares de arquivos limpos).
 function normalize(data) {
   if (!data || data.tool !== "hashscan" || !data.summary) {
     throw new Error("Isso não parece um relatório do hashscan.");
   }
   const flagged = data.flagged ?? (data.files || []).filter((f) => f.findings && f.findings.length);
-  return { ...data, flagged, truncated: data.truncated || 0 };
+  const skipped = data.skipped || [];
+  let byReason = data.skipped_by_reason;
+  if (!byReason) {
+    byReason = {};
+    for (const s of skipped) byReason[reasonKey(s.reason)] = (byReason[reasonKey(s.reason)] || 0) + 1;
+  }
+  const generated_at = data.generated_at || new Date().toISOString();
+  return {
+    id: data.id || `${data.host || "?"}|${data.root || "?"}|${generated_at}`,
+    tool: "hashscan", version: data.version, example: !!data.example,
+    generated_at, host: data.host || "", root: data.root || "", elapsed_s: data.elapsed_s,
+    summary: data.summary, flagged, truncated: data.truncated || 0,
+    skipped_by_reason: byReason, skipped: skipped.slice(0, 100),
+  };
 }
 
 function topSeverity(file) {
@@ -48,20 +80,73 @@ function formatSize(n) {
   return `${n.toFixed(i ? 1 : 0)} ${u[i]}`;
 }
 
+const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "");
+const findingKeys = (f) => f.findings.map((x) => `${f.path}|${x.type === "hash" ? "hash" : x.rule}`);
+const folderOf = (path) => { const i = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/")); return i > 0 ? path.slice(0, i) : path; };
+const fileName = (path) => path.slice(folderOf(path).length + 1) || path;
+
+// --- histórico (IndexedDB) ---------------------------------------------------
+const store = {
+  db: null,
+  enabled() {
+    try { return localStorage.getItem("hashscan.history") !== "off"; } catch { return true; }
+  },
+  setEnabled(on) {
+    try { localStorage.setItem("hashscan.history", on ? "on" : "off"); } catch { /* sem armazenamento */ }
+  },
+  async open() {
+    if (this.db) return this.db;
+    if (!("indexedDB" in window)) return null;
+    this.db = await new Promise((resolve) => {
+      try {
+        const req = indexedDB.open("hashscan", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("reports", { keyPath: "id" });
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch { resolve(null); }
+    });
+    return this.db;
+  },
+  async tx(mode, fn) {
+    const db = await this.open();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      const t = db.transaction("reports", mode);
+      const req = fn(t.objectStore("reports"));
+      t.oncomplete = () => resolve(req ? req.result : null);
+      t.onerror = () => resolve(null);
+    });
+  },
+  put(r) { return this.tx("readwrite", (s) => s.put({ ...r, saved_at: new Date().toISOString() })); },
+  async all() {
+    const list = (await this.tx("readonly", (s) => s.getAll())) || [];
+    return list.sort((a, b) => (b.generated_at || "").localeCompare(a.generated_at || ""));
+  },
+  get(id) { return this.tx("readonly", (s) => s.get(id)); },
+  remove(id) { return this.tx("readwrite", (s) => s.delete(id)); },
+  clear() { return this.tx("readwrite", (s) => s.clear()); },
+};
+
+async function findPrevious(report) {
+  if (report.example) return window.HASHSCAN_EXEMPLO_ANTERIOR ? normalize(window.HASHSCAN_EXEMPLO_ANTERIOR) : null;
+  const list = await store.all();
+  return list.find((r) => r.id !== report.id && r.host === report.host && r.root === report.root
+    && (r.generated_at || "") < (report.generated_at || "")) || null;
+}
+
 // --- desenho ---------------------------------------------------------------
-function show(data) {
+async function show(data, { save = true } = {}) {
   current = normalize(data);
   activeSev = "all";
+  collapsed.clear();
+  showSection("report");
   $("example-banner").hidden = !current.example;
   $("error").hidden = true;
-  $("empty").hidden = true;
-  $("report").hidden = false;
 
   const s = current.summary;
   const root = current.root || "relatório";
   $("r-root").textContent = root === "~" ? "Pasta do usuário (~)" : root;
-  const when = current.generated_at ? new Date(current.generated_at).toLocaleString("pt-BR") : "";
-  $("r-sub").textContent = [current.host && `Máquina: ${current.host}`, when,
+  $("r-sub").textContent = [current.host && `Máquina: ${current.host}`, fmtDate(current.generated_at),
     current.version && `hashscan ${current.version}`].filter(Boolean).join(" · ");
   $("c-scanned").textContent = s.scanned.toLocaleString("pt-BR");
   $("c-flagged").textContent = s.flagged.toLocaleString("pt-BR");
@@ -74,12 +159,55 @@ function show(data) {
     ? `Mostrando ${current.flagged.length} de ${current.flagged.length + current.truncated} suspeitos. O relatório completo está no seu computador.`
     : "";
 
+  previous = await findPrevious(current);
+  renderCompare();
+  renderChips();
+  renderSkipped();
+  $("search").value = "";
+  render();
+
+  if (save && !current.example && store.enabled()) {
+    await store.put(current);
+    renderRecent();
+  }
+  $("saved-note").textContent = current.example
+    ? "🔒 Exemplo: nada é guardado."
+    : store.enabled()
+      ? "🔒 Este relatório ficou guardado só neste navegador (histórico local). Nada vai para a nuvem."
+      : "🔒 Histórico desligado: recarregar a página limpa o painel. Nada vai para a nuvem.";
+}
+
+function renderCompare() {
+  const box = $("compare");
+  newPaths = new Set();
+  if (!previous) { box.hidden = true; return; }
+  const before = new Set(previous.flagged.flatMap(findingKeys));
+  for (const f of current.flagged) if (findingKeys(f).some((k) => !before.has(k))) newPaths.add(f.path);
+  const nowPaths = new Set(current.flagged.map((f) => f.path));
+  const resolved = previous.flagged.filter((f) => !nowPaths.has(f.path));
+
+  const parts = [];
+  parts.push(newPaths.size ? `${newPaths.size} com alerta novo` : "nenhum alerta novo");
+  parts.push(resolved.length ? `${resolved.length} que não aparece${resolved.length > 1 ? "m" : ""} mais` : "nenhum resolvido");
+  const children = [
+    el("strong", {}, `Comparado com o scan de ${fmtDate(previous.generated_at)}: `), parts.join(" · "), "."];
+  if (resolved.length) {
+    children.push(el("details", { class: "resolved" },
+      el("summary", {}, "Ver os que não aparecem mais"),
+      el("ul", {}, ...resolved.map((f) => el("li", {}, f.path,
+        el("span", { class: "muted" }, ` — ${f.findings.map(ruleTitle).join(", ")}`))))));
+  }
+  box.replaceChildren(...children);
+  box.hidden = false;
+}
+
+function renderChips() {
   const counts = {};
   for (const f of current.flagged) counts[topSeverity(f)] = (counts[topSeverity(f)] || 0) + 1;
   const chips = $("filters");
   chips.replaceChildren();
-  const addChip = (key, label) => chips.append(el("button", {
-    class: "chip", type: "button", "aria-pressed": String(key === activeSev),
+  const addChip = (key, label, cls = "") => chips.append(el("button", {
+    class: `chip ${cls}`, type: "button", "aria-pressed": String(key === activeSev),
     onclick: (e) => {
       activeSev = key;
       for (const c of chips.children) c.setAttribute("aria-pressed", String(c === e.currentTarget));
@@ -87,38 +215,127 @@ function show(data) {
     },
   }, label));
   addChip("all", `Todos (${current.flagged.length})`);
+  if (newPaths.size) addChip("new", `Novos (${newPaths.size})`, "chip-new");
   for (const k of SEV) if (counts[k]) addChip(k, `${SEV_LABEL[k]} (${counts[k]})`);
+}
 
-  $("search").value = "";
-  render();
+function renderSkipped() {
+  const entries = Object.entries(current.skipped_by_reason || {}).sort((a, b) => b[1] - a[1]);
+  const box = $("skipped-box");
+  box.hidden = entries.length === 0;
+  if (!entries.length) return;
+  const total = entries.reduce((n, [, c]) => n + c, 0);
+  $("skipped-title").textContent = `Ignorados (${total.toLocaleString("pt-BR")}): por que alguns arquivos não foram analisados`;
+  $("skipped-reasons").replaceChildren(...entries.map(([reason, n]) => el("li", {},
+    el("strong", {}, `${reason}: ${n.toLocaleString("pt-BR")}`),
+    el("span", { class: "muted" }, ` — ${SKIP_INFO[reason] || "Motivo registrado pelo hashscan."}`))));
+  const sample = current.skipped || [];
+  $("skipped-sample-wrap").hidden = sample.length === 0;
+  $("skipped-sample-title").textContent = sample.length < total
+    ? `Exemplos (${sample.length} de ${total.toLocaleString("pt-BR")})` : "Arquivos";
+  $("skipped-sample").replaceChildren(...sample.map((s) => el("li", {}, s.path,
+    el("span", { class: "muted" }, ` — ${s.reason}`))));
+}
+
+function fileRow(f) {
+  const sev = topSeverity(f);
+  const reasons = f.findings.map((x) => el("span", { class: "reason" },
+    el("button", { class: "rule-btn", type: "button", title: "O que é isso?",
+      onclick: () => explain(x) }, ruleTitle(x)),
+    el("span", { class: "rule" }, ` ${x.rule || "hash"}`)));
+  const copy = el("button", { class: "copy", type: "button", title: "Copiar SHA-256",
+    onclick: (e) => { navigator.clipboard?.writeText(f.sha256); e.currentTarget.textContent = "copiado"; } }, "copiar");
+  const isNew = newPaths.has(f.path);
+  return el("tr", { class: isNew ? "is-new" : "" },
+    el("td", {}, el("span", { class: `sev ${sev}` }, SEV_LABEL[sev] || sev),
+      isNew ? el("span", { class: "badge-new" }, "novo") : ""),
+    el("td", { class: "path" }, view === "folders" ? fileName(f.path) : f.path),
+    el("td", {}, ...reasons),
+    el("td", {}, formatSize(f.size)),
+    el("td", { class: "hash", title: f.sha256 }, `${(f.sha256 || "").slice(0, 12)}…`, copy));
 }
 
 function render() {
   const q = $("search").value.trim().toLowerCase();
+  const bySev = (a, b) => SEV.indexOf(topSeverity(a)) - SEV.indexOf(topSeverity(b));
   const list = current.flagged
-    .filter((f) => activeSev === "all" || topSeverity(f) === activeSev)
+    .filter((f) => activeSev === "all" || (activeSev === "new" ? newPaths.has(f.path) : topSeverity(f) === activeSev))
     .filter((f) => !q || f.path.toLowerCase().includes(q) ||
-      f.findings.some((x) => `${x.rule || ""} ${x.detail || ""}`.toLowerCase().includes(q)))
-    .sort((a, b) => SEV.indexOf(topSeverity(a)) - SEV.indexOf(topSeverity(b)));
+      f.findings.some((x) => `${x.rule || ""} ${x.detail || ""} ${ruleTitle(x)}`.toLowerCase().includes(q)))
+    .sort(bySev);
 
   $("ok").hidden = current.flagged.length > 0;
   $("table").hidden = current.flagged.length === 0;
-  const rows = list.map((f) => {
-    const sev = topSeverity(f);
-    const reasons = f.findings.map((x) => el("span", { class: "reason" },
-      el("button", { class: "rule-btn", type: "button", title: "O que é isso?",
-        onclick: () => explain(x) }, ruleTitle(x)),
-      el("span", { class: "rule" }, ` ${x.rule || "hash"}`)));
-    const copy = el("button", { class: "copy", type: "button", title: "Copiar SHA-256",
-      onclick: (e) => { navigator.clipboard?.writeText(f.sha256); e.currentTarget.textContent = "copiado"; } }, "copiar");
-    return el("tr", {},
-      el("td", {}, el("span", { class: `sev ${sev}` }, SEV_LABEL[sev] || sev)),
-      el("td", { class: "path" }, f.path),
-      el("td", {}, ...reasons),
-      el("td", {}, formatSize(f.size)),
-      el("td", { class: "hash", title: f.sha256 }, `${(f.sha256 || "").slice(0, 12)}…`, copy));
-  });
+  $("view-toggle").hidden = current.flagged.length === 0;
+  for (const b of $("view-toggle").children) b.setAttribute("aria-pressed", String(b.dataset.view === view));
+
+  if (view === "list") {
+    $("rows").replaceChildren(...list.map(fileRow));
+    return;
+  }
+  // Por pasta: grupos ordenados pela severidade mais alta e depois pela quantidade.
+  const groups = new Map();
+  for (const f of list) {
+    const d = folderOf(f.path);
+    if (!groups.has(d)) groups.set(d, []);
+    groups.get(d).push(f);
+  }
+  const ordered = [...groups.entries()].sort((a, b) =>
+    SEV.indexOf(topSeverity(a[1][0])) - SEV.indexOf(topSeverity(b[1][0])) || b[1].length - a[1].length);
+  const rows = [];
+  for (const [dir, files] of ordered) {
+    const sev = topSeverity(files[0]);
+    const open = !collapsed.has(dir);
+    rows.push(el("tr", { class: "group" }, el("td", { colspan: "5" },
+      el("button", { class: "group-btn", type: "button", "aria-expanded": String(open),
+        onclick: () => { open ? collapsed.add(dir) : collapsed.delete(dir); render(); } },
+        el("span", { class: "caret" }, open ? "▾" : "▸"),
+        el("span", { class: "group-path" }, dir),
+        el("span", { class: "group-count" }, `${files.length} arquivo${files.length > 1 ? "s" : ""}`),
+        el("span", { class: `sev ${sev}` }, SEV_LABEL[sev] || sev)))));
+    if (open) rows.push(...files.map(fileRow));
+  }
   $("rows").replaceChildren(...rows);
+}
+
+// --- histórico na tela ------------------------------------------------------------
+function historyRow(r, compact = false) {
+  const sev = r.summary.by_severity || {};
+  const sevText = SEV.filter((k) => sev[k]).map((k) => `${sev[k]} ${SEV_LABEL[k].toLowerCase()}`).join(", ");
+  const open = el("button", { class: "btn ghost small-btn", type: "button",
+    onclick: async () => show(await store.get(r.id), { save: false }) }, "Abrir");
+  const cells = [
+    el("td", {}, fmtDate(r.generated_at)),
+    el("td", { class: "path" }, r.root === "~" ? "Pasta do usuário (~)" : r.root),
+    el("td", {}, r.host),
+    el("td", {}, `${r.summary.flagged} suspeito${r.summary.flagged === 1 ? "" : "s"}`,
+      sevText ? el("span", { class: "muted small" }, ` (${sevText})`) : ""),
+  ];
+  const actions = [open];
+  if (!compact) {
+    actions.push(el("button", { class: "btn ghost small-btn danger", type: "button",
+      onclick: async () => { await store.remove(r.id); renderHistory(); renderRecent(); } }, "Apagar"));
+  }
+  return el("tr", {}, ...cells, el("td", { class: "actions-cell" }, ...actions));
+}
+
+async function renderRecent() {
+  const list = (await store.all()).slice(0, 5);
+  $("recent").hidden = list.length === 0;
+  $("recent-rows").replaceChildren(...list.map((r) => historyRow(r, true)));
+}
+
+async function renderHistory() {
+  const list = await store.all();
+  $("history-empty").hidden = list.length > 0;
+  $("history-table").hidden = list.length === 0;
+  $("history-clear").hidden = list.length === 0;
+  $("history-rows").replaceChildren(...list.map((r) => historyRow(r)));
+  $("history-toggle").checked = store.enabled();
+}
+
+function showSection(name) {
+  for (const id of ["empty", "report", "history-view"]) $(id).hidden = id !== name;
 }
 
 // --- explicação das regras -------------------------------------------------
@@ -153,7 +370,7 @@ function explain(finding) {
 function showExample() {
   if (!window.HASHSCAN_EXEMPLO) return;
   history.replaceState(null, "", `${location.pathname}#exemplo`);
-  show(window.HASHSCAN_EXEMPLO);
+  show(window.HASHSCAN_EXEMPLO, { save: false });
 }
 
 function fail(err) {
@@ -162,13 +379,28 @@ function fail(err) {
 }
 
 async function readFile(file) {
-  try { show(JSON.parse(await file.text())); } catch (e) { fail(e); }
+  try { await show(JSON.parse(await file.text())); } catch (e) { fail(e); }
 }
 
 // --- eventos ---------------------------------------------------------------
 document.addEventListener("DOMContentLoaded", async () => {
   $("search").addEventListener("input", () => current && render());
   for (const b of document.querySelectorAll("[data-exemplo]")) b.addEventListener("click", showExample);
+  for (const b of $("view-toggle").children) {
+    b.addEventListener("click", () => { view = b.dataset.view; render(); });
+  }
+  $("card-skipped").addEventListener("click", () => {
+    if ($("skipped-box").hidden) return;
+    $("skipped-box").open = true;
+    $("skipped-box").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  $("open-history").addEventListener("click", () => { showSection("history-view"); renderHistory(); });
+  $("history-back").addEventListener("click", () => showSection(current ? "report" : "empty"));
+  $("history-toggle").addEventListener("change", (e) => store.setEnabled(e.target.checked));
+  $("history-clear").addEventListener("click", async () => {
+    if (!confirm("Apagar todo o histórico guardado neste navegador?")) return;
+    await store.clear(); renderHistory(); renderRecent();
+  });
   $("rule-dialog").addEventListener("click", (e) => {  // clicar fora fecha
     if (e.target === e.currentTarget) e.currentTarget.close();
   });
@@ -184,11 +416,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (f) readFile(f);
   });
 
-  if (location.hash === "#exemplo") showExample();
+  renderRecent();
+  // O agente pode abrir o painel numa aba que já estava aberta: aí só o # muda.
+  window.addEventListener("hashchange", handleHash);
+  handleHash();
+});
+
+async function handleHash() {
+  if (location.hash === "#exemplo") { showExample(); return; }
   const m = location.hash.match(/^#r=([A-Za-z0-9_-]+)$/);
   if (m) {
-    // Tira os dados do endereço (e do histórico) assim que forem lidos.
+    // Tira os dados do endereço assim que forem lidos.
     history.replaceState(null, "", location.pathname);
-    try { show(await decodeFragment(m[1])); } catch (e) { fail(e); }
+    try { await show(await decodeFragment(m[1])); } catch (e) { fail(e); }
   }
-});
+}

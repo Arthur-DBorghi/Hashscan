@@ -19,6 +19,7 @@ from ..scanner import ScanReport
 
 PANEL_URL = "https://hashscan-painel.arthur-defborghi.workers.dev/"
 MAX_FLAGGED = 300           # quantos arquivos suspeitos vão para o painel
+MAX_SKIPPED_SAMPLE = 100    # quantos ignorados (com caminho) vão para o painel
 MAX_FRAGMENT = 1_500_000    # tamanho máximo do endereço (navegadores aguentam ~2 MB)
 
 
@@ -144,6 +145,9 @@ def build_payload(report: ScanReport, elapsed: float, mask: bool = True,
         "summary": summary,
         "flagged": [dict(asdict(f), path=fix(f.path)) for f in flagged[:limit]],
         "truncated": max(0, len(flagged) - limit),
+        "skipped_by_reason": skipped_summary(report),
+        "skipped": [{"path": fix(s["path"]), "reason": s["reason"]}
+                    for s in report.skipped[:MAX_SKIPPED_SAMPLE]],
     }
 
 

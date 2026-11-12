@@ -144,3 +144,14 @@ def test_resumo_dos_ignorados():
                                        {"path": "b", "reason": "só na nuvem (não baixado)"},
                                        {"path": "c", "reason": "sem acesso (Permission denied)"}])
     assert core.skipped_summary(r) == {"só na nuvem": 2, "sem acesso": 2 - 1}
+
+
+def test_payload_leva_ignorados_mascarados(monkeypatch):
+    monkeypatch.setattr(core.Path, "home", staticmethod(lambda: "/home/arthur"))
+    r = fake_report(1)
+    r.skipped = [{"path": f"/home/arthur/OneDrive/f{i}.docx", "reason": "só na nuvem (não baixado)"}
+                 for i in range(150)] + [{"path": "/home/arthur/x", "reason": "sem acesso (Permission denied)"}]
+    p = core.build_payload(r, 1, host="PC")
+    assert p["skipped_by_reason"] == {"só na nuvem": 150, "sem acesso": 1}
+    assert len(p["skipped"]) == core.MAX_SKIPPED_SAMPLE
+    assert p["skipped"][0] == {"path": "~/OneDrive/f0.docx", "reason": "só na nuvem (não baixado)"}

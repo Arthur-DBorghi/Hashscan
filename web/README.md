@@ -4,6 +4,12 @@ Página estática que mostra o resultado de um scan. **Não tem banco nem códig
 o agente coloca o resumo no endereço, depois do `#` (que o navegador nunca envia ao servidor),
 ou você arrasta um relatório `.json`. Nada fica salvo na nuvem.
 
+## O que o painel faz
+- Mostra os suspeitos em **lista** ou **por pasta**, com filtro por severidade e busca.
+- Explica cada alerta (clique no nome da regra) e mostra os **ignorados** por motivo, com exemplos.
+- **Histórico local** (IndexedDB, só neste navegador; pode desligar e apagar) e **comparação** automática com o scan anterior da mesma máquina e pasta: alertas novos ganham a etiqueta "novo" e os que sumiram aparecem à parte.
+- Relatório de exemplo em `/#exemplo` e página `/como-funciona`.
+
 ## Custo
 Zero. É um Worker só com arquivos estáticos (sem `main`), e pedidos a arquivos estáticos
 não contam no limite diário do plano Workers Free. Não há D1, KV nem nada cobrável.

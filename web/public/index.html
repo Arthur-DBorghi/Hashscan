@@ -14,11 +14,12 @@
 <body>
   <header class="top">
     <div class="wrap top-in">
-      <a class="brand" href="/"><span class="logo">#</span> hashscan <span class="tag">painel</span></a>
+      <a class="brand" href="/" aria-label="hashscan"><span class="logo">#</span> <span class="brand-name">hashscan</span> <span class="tag">painel</span></a>
       <nav class="nav">
         <a href="/como-funciona">Como funciona</a>
-        <button class="btn ghost" type="button" data-exemplo>Ver exemplo</button>
-        <label class="btn ghost" for="file">Abrir relatório…</label>
+        <button class="btn ghost" type="button" id="open-history">Histórico</button>
+        <button class="btn ghost" type="button" data-exemplo><span class="long">Ver exemplo</span><span class="short">Exemplo</span></button>
+        <label class="btn ghost" for="file"><span class="long">Abrir relatório…</span><span class="short">Abrir</span></label>
       </nav>
       <input id="file" type="file" accept=".json,application/json" hidden>
     </div>
@@ -34,7 +35,30 @@
         <a class="btn ghost" href="/como-funciona">Como funciona</a>
       </p>
       <p class="privacy">🔒 Nada é enviado nem salvo na nuvem. O resultado chega pelo endereço, depois do <code>#</code>
-         (parte que o navegador nunca envia ao servidor), ou pelo arquivo que você abrir. Ao fechar a aba, ele some.</p>
+         (parte que o navegador nunca envia ao servidor), ou pelo arquivo que você abrir. O histórico, se ligado,
+         fica só neste navegador.</p>
+      <div id="recent" class="recent" hidden>
+        <h2>Últimos scans neste navegador</h2>
+        <div class="table-wrap"><table class="history"><tbody id="recent-rows"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="history-view" hidden>
+      <div class="history-head">
+        <h1>Histórico</h1>
+        <button class="btn ghost" type="button" id="history-back">← Voltar</button>
+      </div>
+      <p class="muted">Relatórios abertos neste painel ficam guardados <strong>só neste navegador</strong> (IndexedDB).
+        Eles servem para comparar um scan com o anterior da mesma máquina e pasta. Nada vai para a nuvem.</p>
+      <label class="switch"><input type="checkbox" id="history-toggle"> Guardar os próximos relatórios neste navegador</label>
+      <p id="history-empty" class="muted">Nenhum relatório guardado ainda.</p>
+      <div class="table-wrap">
+        <table id="history-table" class="history" hidden>
+          <thead><tr><th>Data</th><th>Pasta</th><th>Máquina</th><th>Resultado</th><th></th></tr></thead>
+          <tbody id="history-rows"></tbody>
+        </table>
+      </div>
+      <p><button class="btn ghost danger" type="button" id="history-clear" hidden>Apagar todo o histórico</button></p>
     </section>
 
     <section id="report" hidden>
@@ -50,13 +74,21 @@
       <div class="cards">
         <div class="card"><span id="c-scanned" class="num">0</span><span>escaneados</span></div>
         <div class="card"><span id="c-flagged" class="num">0</span><span>suspeitos</span></div>
-        <div class="card"><span id="c-skipped" class="num">0</span><span>ignorados</span></div>
+        <button class="card card-btn" type="button" id="card-skipped" title="Ver por que foram ignorados"><span id="c-skipped" class="num">0</span><span>ignorados</span></button>
         <div class="card"><span id="c-time" class="num">–</span><span>tempo</span></div>
       </div>
 
+      <div id="compare" class="compare" hidden></div>
+
       <div class="toolbar">
         <div id="filters" class="chips" role="group" aria-label="Filtrar por severidade"></div>
-        <input id="search" type="search" placeholder="Filtrar por arquivo ou regra…" aria-label="Filtrar">
+        <div class="toolbar-right">
+          <div id="view-toggle" class="seg" role="group" aria-label="Visualização">
+            <button type="button" data-view="list" aria-pressed="true">Lista</button>
+            <button type="button" data-view="folders" aria-pressed="false">Por pasta</button>
+          </div>
+          <input id="search" type="search" placeholder="Filtrar por arquivo ou regra…" aria-label="Filtrar">
+        </div>
       </div>
 
       <p id="truncated" class="warn" hidden></p>
@@ -69,7 +101,16 @@
         </table>
       </div>
 
-      <p class="privacy small">🔒 Estes dados estão só neste navegador. Recarregar a página limpa o painel.</p>
+      <details id="skipped-box" class="skipped" hidden>
+        <summary id="skipped-title">Ignorados</summary>
+        <ul id="skipped-reasons" class="reasons"></ul>
+        <div id="skipped-sample-wrap">
+          <h3 id="skipped-sample-title">Exemplos</h3>
+          <ul id="skipped-sample" class="sample"></ul>
+        </div>
+      </details>
+
+      <p id="saved-note" class="privacy small"></p>
     </section>
 
     <p id="error" class="error" hidden></p>

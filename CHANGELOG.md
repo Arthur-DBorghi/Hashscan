@@ -9,6 +9,7 @@
 - Arquivos só na nuvem (OneDrive) e junções do Windows não são lidos; Parar/fechar encerra os processos na hora; progresso com % real.
 - Regra de baixar e executar ignora manifestos de módulo do PowerShell (falso positivo em `Microsoft.PowerShell.Utility.psd1`).
 - Heurísticas (`heuristics.py`): executável disfarçado, nome com RTLO, extensão dupla, texto com conteúdo aleatório e executável empacotado; `--no-heuristics`.
+- Painel: relatório de exemplo (`/#exemplo`), explicação de cada alerta, página Como funciona, ignorados por motivo, histórico local com comparação e visão por pasta. O agente passa a mandar os ignorados (contagem e até 100 exemplos) no resumo.
 - Pasta de dados única: `~/.hashscan` (ou `HASHSCAN_HOME`).
 
 ## 1.0.0 — 2026-11

@@ -84,7 +84,9 @@
     </div>
     <p>O agente coloca um resumo (só os arquivos suspeitos) no endereço, depois do <code>#</code>.
       Essa parte do endereço é usada só pelo navegador e não é enviada a nenhum servidor. A Cloudflare entrega apenas os arquivos da página.
-      Além disso, a página proíbe a si mesma de enviar dados (<code>connect-src 'none'</code> na política de segurança) e apaga o resumo do endereço assim que lê.</p>
+      Além disso, a página proíbe a si mesma de enviar dados (<code>connect-src 'none'</code> na política de segurança) e apaga o resumo do endereço assim que lê.
+      Se o histórico estiver ligado, os relatórios ficam guardados <strong>só neste navegador</strong> (IndexedDB),
+      para comparar um scan com o anterior; dá para desligar e apagar tudo na tela Histórico.</p>
 
     <h2>Por que sem banco de dados</h2>
     <p>Guardar resultados na nuvem exigiria login, um endpoint protegido e cuidado com dados pessoais (caminhos de arquivo mostram nomes de usuário e de pastas).
