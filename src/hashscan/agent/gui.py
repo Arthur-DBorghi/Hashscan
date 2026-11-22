@@ -125,8 +125,15 @@ class AgentApp:
         self.progress = ttk.Progressbar(root, mode="indeterminate")
         self.progress.pack(fill="x", padx=12, pady=6)
 
-        self.log = tk.Text(root, height=18, wrap="none", font=("Consolas", 10))
-        self.log.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        # Linhas longas quebram dentro da janela (caminhos sem espaço quebram no
+        # meio, se preciso) e a barra vertical aparece quando o log cresce.
+        log_frame = ttk.Frame(root)
+        log_frame.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        self.log = tk.Text(log_frame, height=18, wrap="word", font=("Consolas", 10))
+        scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self.log.yview)
+        self.log.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.log.pack(side="left", fill="both", expand=True)
         self.log.tag_config("high", foreground="#c62828")
         self.log.tag_config("medium", foreground="#e67e00")
         self.log.tag_config("low", foreground="#2e7d32")
