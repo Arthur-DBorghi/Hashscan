@@ -13,6 +13,7 @@ from .. import __version__
 from ..parallel import MODE_LABELS, MODES, mode_settings
 from .. import allowlist
 from ..credentials import delete_key, load_key, save_key
+from ..feeds import TooSoon
 from . import core
 
 SEV_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
@@ -290,7 +291,12 @@ class AgentApp:
         self.write("\nBaixando a lista do MalwareBazaar (últimas 48h)…\n", "dim")
 
         def work():
-            new, total = core.update_db(key, "recent")
+            try:
+                new, total = core.update_db(key, "recent")
+            except TooSoon as e:
+                msg = str(e)  # 'e' deixa de existir quando o except termina
+                return lambda: self.write(f"{msg}\n", "medium")
+
             def finish():
                 self.write(f"{new} hash(es) novo(s). Base com {total} hash(es).\n")
                 self.refresh_status()

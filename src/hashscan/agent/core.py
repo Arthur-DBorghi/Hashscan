@@ -13,7 +13,7 @@ from pathlib import Path
 from .. import __version__
 from .. import allowlist
 from ..db import HashDB, default_db_path
-from ..feeds import fetch_malwarebazaar
+from ..feeds import update_from_malwarebazaar
 from ..paths import home_dir
 from ..parallel import mode_settings, scan_parallel
 from ..scanner import ScanReport
@@ -59,8 +59,9 @@ def db_status() -> tuple[int, str | None]:
 
 
 def update_db(auth_key: str, source: str = "recent") -> tuple[int, int]:
+    """Levanta feeds.TooSoon se a lista foi baixada há pouco (intervalo do abuse.ch)."""
     with HashDB(default_db_path()) as db:
-        new = db.add_many(fetch_malwarebazaar(source, auth_key), "malwarebazaar")
+        new = update_from_malwarebazaar(db, source, auth_key)
         return new, db.count()
 
 

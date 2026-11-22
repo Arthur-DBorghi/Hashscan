@@ -10,7 +10,7 @@ from pathlib import Path
 from . import __version__
 from . import allowlist
 from .db import HashDB, default_db_path
-from .feeds import fetch_malwarebazaar, get_auth_key, read_hashes_file
+from .feeds import TooSoon, get_auth_key, read_hashes_file, update_from_malwarebazaar
 from .parallel import MODES, mode_settings, scan_parallel
 from .progress import Progress
 from .scanner import scan
@@ -203,7 +203,18 @@ def cmd_update_db(args) -> int:
                   "Use --auth-key CHAVE ou a variável ABUSECH_AUTH_KEY, "
                   "ou importe um arquivo com --file.", file=sys.stderr)
             return EXIT_ERROR
-        hashes, source = fetch_malwarebazaar(args.source, key), "malwarebazaar"
+        try:
+            with HashDB(db_path) as db:
+                new = update_from_malwarebazaar(db, args.source, key)
+                total = db.count()
+        except TooSoon as e:
+            print(str(e))
+            return EXIT_CLEAN
+        except OSError as e:
+            print(f"erro ao baixar a lista: {e}", file=sys.stderr)
+            return EXIT_ERROR
+        print(f"{new} hash(es) novo(s). Base com {total} hash(es) em {db_path}.")
+        return EXIT_CLEAN
     try:
         with HashDB(db_path) as db:
             new = db.add_many(hashes, source)

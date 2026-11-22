@@ -7,9 +7,11 @@ ABUSECH_AUTH_KEY. Respeite os intervalos do abuse.ch: a lista "recent"
 """
 
 import io
+import math
 import os
 import shutil
 import tempfile
+import time
 import urllib.request
 import zipfile
 from collections.abc import Iterator
@@ -59,3 +61,38 @@ def fetch_malwarebazaar(kind: str, auth_key: str) -> Iterator[str]:
         dest = Path(tmp) / "export"
         download(url, dest)
         yield from read_hashes_file(dest)
+
+
+# Intervalo mínimo entre downloads, como o abuse.ch pede: a lista "recent" é
+# gerada a cada 5 minutos e a completa, a cada hora. Baixar antes disso só
+# repete o mesmo arquivo e conta contra o uso justo da sua chave.
+MIN_INTERVAL_S = {"recent": 5 * 60, "full": 60 * 60}
+
+
+class TooSoon(Exception):
+    def __init__(self, kind: str, wait_s: int):
+        self.kind, self.wait_s = kind, wait_s
+        label = "das últimas 48h" if kind == "recent" else "completa"
+        espera = f"{wait_s} s" if wait_s < 60 else f"{math.ceil(wait_s / 60)} min"
+        super().__init__(
+            f"A lista {label} do MalwareBazaar foi baixada há pouco e o abuse.ch só gera uma nova "
+            f"a cada {MIN_INTERVAL_S[kind] // 60} min. Tente de novo em {espera}.")
+
+
+def update_from_malwarebazaar(db, kind: str, auth_key: str, now: float | None = None) -> int:
+    """Baixa a lista e grava na base, respeitando o intervalo mínimo. Retorna quantos hashes novos.
+
+    Só registra o horário depois de um download que deu certo: se falhar, pode tentar de novo.
+    """
+    now = time.time() if now is None else now
+    key = f"fetched_{kind}"
+    last = db.get_meta(key)
+    if last is not None:
+        elapsed = now - float(last)
+        if 0 <= elapsed < MIN_INTERVAL_S[kind]:
+            raise TooSoon(kind, math.ceil(MIN_INTERVAL_S[kind] - elapsed))
+    new = db.add_many(fetch_malwarebazaar(kind, auth_key), "malwarebazaar")
+    db.set_meta(key, str(now))
+    if kind == "full":  # a lista completa inclui a recente
+        db.set_meta("fetched_recent", str(now))
+    return new

@@ -91,6 +91,14 @@ class HashDB:
     def count(self) -> int:
         return self.conn.execute("SELECT COUNT(*) FROM hashes").fetchone()[0]
 
+    def get_meta(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, value))
+
     def updated_at(self) -> str | None:
         row = self.conn.execute("SELECT value FROM meta WHERE key='updated_at'").fetchone()
         return row[0] if row else None
