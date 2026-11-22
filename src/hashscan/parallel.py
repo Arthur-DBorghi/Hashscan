@@ -19,6 +19,7 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from pathlib import Path
 
+from . import allowlist
 from .db import HashDB
 from .scanner import ScanReport, analyze_file
 from .walker import DEFAULT_EXCLUDES, SkippedFile, iter_files
@@ -92,6 +93,7 @@ def scan_parallel(
     on_progress=None,
     yara_max_size: int | None = DEFAULT_MAX_SIZE,
     use_heuristics: bool = True,
+    trusted: set[str] | dict | None = None,
 ) -> ScanReport:
     """Igual a scanner.scan, mas em `workers` processos.
 
@@ -146,6 +148,8 @@ def scan_parallel(
             for result, skipped in fut.result():
                 report.skipped.extend(skipped)
                 if result is not None:
+                    if trusted:
+                        allowlist.apply(result, trusted)
                     report.files.append(result)
                     if on_file:
                         on_file(result)

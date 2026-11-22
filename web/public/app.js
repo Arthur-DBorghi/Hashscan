@@ -127,6 +127,31 @@ const store = {
   clear() { return this.tx("readwrite", (s) => s.clear()); },
 };
 
+// --- confiáveis (localStorage, só neste navegador) ------------------------------
+const trusted = {
+  key: "hashscan.trusted",
+  all() {
+    try { return JSON.parse(localStorage.getItem(this.key) || "{}"); } catch { return {}; }
+  },
+  save(map) {
+    try { localStorage.setItem(this.key, JSON.stringify(map)); } catch { /* sem armazenamento */ }
+  },
+  has(sha) { return !!sha && sha in this.all(); },
+  add(f) {
+    const map = this.all();
+    map[f.sha256] = { sha256: f.sha256, path: f.path,
+      rules: f.findings.filter((x) => x.type !== "hash").map((x) => x.rule || x.type),
+      added_at: new Date().toISOString() };
+    this.save(map);
+  },
+  remove(sha) { const map = this.all(); delete map[sha]; this.save(map); },
+};
+
+// Hash de malware conhecido nunca pode ser marcado como confiável.
+const canTrust = (f) => !!f.sha256 && !f.findings.some((x) => x.type === "hash");
+const isTrusted = (f) => canTrust(f) && trusted.has(f.sha256);
+const visibleFlagged = () => current.flagged.filter((f) => !isTrusted(f));
+
 async function findPrevious(report) {
   if (report.example) return window.HASHSCAN_EXEMPLO_ANTERIOR ? normalize(window.HASHSCAN_EXEMPLO_ANTERIOR) : null;
   const list = await store.all();
@@ -163,6 +188,7 @@ async function show(data, { save = true } = {}) {
   renderCompare();
   renderChips();
   renderSkipped();
+  renderTrusted();
   $("search").value = "";
   render();
 
@@ -203,7 +229,8 @@ function renderCompare() {
 
 function renderChips() {
   const counts = {};
-  for (const f of current.flagged) counts[topSeverity(f)] = (counts[topSeverity(f)] || 0) + 1;
+  const list = visibleFlagged();
+  for (const f of list) counts[topSeverity(f)] = (counts[topSeverity(f)] || 0) + 1;
   const chips = $("filters");
   chips.replaceChildren();
   const addChip = (key, label, cls = "") => chips.append(el("button", {
@@ -214,8 +241,10 @@ function renderChips() {
       render();
     },
   }, label));
-  addChip("all", `Todos (${current.flagged.length})`);
-  if (newPaths.size) addChip("new", `Novos (${newPaths.size})`, "chip-new");
+  if (activeSev !== "all" && activeSev !== "new" && !counts[activeSev]) activeSev = "all";
+  addChip("all", `Todos (${list.length})`);
+  const nNew = list.filter((f) => newPaths.has(f.path)).length;
+  if (nNew) addChip("new", `Novos (${nNew})`, "chip-new");
   for (const k of SEV) if (counts[k]) addChip(k, `${SEV_LABEL[k]} (${counts[k]})`);
 }
 
@@ -246,27 +275,43 @@ function fileRow(f) {
   const copy = el("button", { class: "copy", type: "button", title: "Copiar SHA-256",
     onclick: (e) => { navigator.clipboard?.writeText(f.sha256); e.currentTarget.textContent = "copiado"; } }, "copiar");
   const isNew = newPaths.has(f.path);
+  const vt = current.example ? "" : el("a", {
+    class: "copy vt", href: `https://www.virustotal.com/gui/file/${encodeURIComponent(f.sha256)}`,
+    target: "_blank", rel: "noopener noreferrer", title: "Procurar este SHA-256 no VirusTotal",
+    onclick: (e) => { if (!confirmVirusTotal()) e.preventDefault(); } }, "VirusTotal ↗");
+  const trustBtn = canTrust(f)
+    ? el("button", { class: "btn ghost small-btn", type: "button",
+        title: "Parar de alertar sobre este arquivo (só neste navegador; exporte para o agente)",
+        onclick: () => { trusted.add(f); refreshTrusted(); $("trusted-box").open = true; } }, "Confiável")
+    : el("span", { class: "muted small", title: "Hash de malware conhecido não pode ser marcado como confiável" }, "—");
   return el("tr", { class: isNew ? "is-new" : "" },
     el("td", {}, el("span", { class: `sev ${sev}` }, SEV_LABEL[sev] || sev),
       isNew ? el("span", { class: "badge-new" }, "novo") : ""),
     el("td", { class: "path" }, view === "folders" ? fileName(f.path) : f.path),
     el("td", {}, ...reasons),
     el("td", {}, formatSize(f.size)),
-    el("td", { class: "hash", title: f.sha256 }, `${(f.sha256 || "").slice(0, 12)}…`, copy));
+    el("td", { class: "hash", title: f.sha256 },
+      el("span", { class: "hash-short" }, `${(f.sha256 || "").slice(0, 12)}…`),
+      el("span", { class: "hash-full" }, f.sha256 || ""), copy, vt),
+    el("td", { class: "no-print actions-cell" }, trustBtn));
 }
 
 function render() {
   const q = $("search").value.trim().toLowerCase();
   const bySev = (a, b) => SEV.indexOf(topSeverity(a)) - SEV.indexOf(topSeverity(b));
-  const list = current.flagged
+  const list = visibleFlagged()
     .filter((f) => activeSev === "all" || (activeSev === "new" ? newPaths.has(f.path) : topSeverity(f) === activeSev))
     .filter((f) => !q || f.path.toLowerCase().includes(q) ||
       f.findings.some((x) => `${x.rule || ""} ${x.detail || ""} ${ruleTitle(x)}`.toLowerCase().includes(q)))
     .sort(bySev);
 
-  $("ok").hidden = current.flagged.length > 0;
-  $("table").hidden = current.flagged.length === 0;
-  $("view-toggle").hidden = current.flagged.length === 0;
+  const any = visibleFlagged().length > 0;
+  $("ok").hidden = any;
+  $("ok").textContent = current.flagged.length && !any
+    ? "✓ Nenhum alerta além dos marcados como confiáveis."
+    : "✓ Nenhum arquivo suspeito encontrado.";
+  $("table").hidden = !any;
+  $("view-toggle").hidden = !any;
   for (const b of $("view-toggle").children) b.setAttribute("aria-pressed", String(b.dataset.view === view));
 
   if (view === "list") {
@@ -286,7 +331,7 @@ function render() {
   for (const [dir, files] of ordered) {
     const sev = topSeverity(files[0]);
     const open = !collapsed.has(dir);
-    rows.push(el("tr", { class: "group" }, el("td", { colspan: "5" },
+    rows.push(el("tr", { class: "group" }, el("td", { colspan: "6" },
       el("button", { class: "group-btn", type: "button", "aria-expanded": String(open),
         onclick: () => { open ? collapsed.add(dir) : collapsed.delete(dir); render(); } },
         el("span", { class: "caret" }, open ? "▾" : "▸"),
@@ -296,6 +341,70 @@ function render() {
     if (open) rows.push(...files.map(fileRow));
   }
   $("rows").replaceChildren(...rows);
+}
+
+function refreshTrusted() {
+  renderChips();
+  renderTrusted();
+  render();
+}
+
+function renderTrusted() {
+  const here = current.flagged.filter(isTrusted);
+  const all = Object.values(trusted.all());
+  const box = $("trusted-box");
+  box.hidden = all.length === 0;
+  if (!all.length) return;
+  $("trusted-title").textContent = `Marcados como confiáveis (${all.length}` +
+    (here.length !== all.length ? `; ${here.length} neste relatório)` : ")");
+  $("trusted-list").replaceChildren(...all.map((t) => el("li", {}, t.path || t.sha256,
+    el("span", { class: "muted" }, ` — ${t.sha256.slice(0, 12)}… `),
+    el("button", { class: "copy", type: "button", onclick: () => { trusted.remove(t.sha256); refreshTrusted(); } }, "desfazer"))));
+}
+
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = el("a", { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const safeName = (s) => String(s || "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "relatorio";
+const stamp = () => (current.generated_at || new Date().toISOString()).slice(0, 16).replace(/[:T]/g, "-");
+
+function exportTrusted() {
+  const data = { tool: "hashscan", type: "allowlist", version: 1, exported_at: new Date().toISOString(),
+    entries: Object.values(trusted.all()) };
+  download("hashscan-confiaveis.json", JSON.stringify(data, null, 2), "application/json");
+}
+
+// CSV com ";" e BOM: abre direto no Excel em português, com acentos certos.
+function exportCsv() {
+  const cell = (v) => {
+    let t = String(v ?? "");
+    if (/^[=+\-@]/.test(t)) t = `'${t}`;  // evita que o Excel trate um nome de arquivo como fórmula
+    return /[";\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const head = ["severidade", "novo", "confiavel", "arquivo", "pasta", "regras", "motivos", "tamanho_bytes", "sha256"];
+  const lines = [head.join(";")];
+  for (const f of [...current.flagged].sort((a, b) => SEV.indexOf(topSeverity(a)) - SEV.indexOf(topSeverity(b)))) {
+    lines.push([SEV_LABEL[topSeverity(f)] || topSeverity(f), newPaths.has(f.path) ? "sim" : "não",
+      isTrusted(f) ? "sim" : "não", fileName(f.path), folderOf(f.path),
+      f.findings.map((x) => x.rule || x.type).join(" | "), f.findings.map((x) => x.detail || "").join(" | "),
+      f.size ?? "", f.sha256].map(cell).join(";"));
+  }
+  download(`hashscan-${safeName(current.host)}-${stamp()}.csv`, "\ufeff" + lines.join("\r\n"), "text/csv;charset=utf-8");
+}
+
+function confirmVirusTotal() {
+  try { if (sessionStorage.getItem("hashscan.vt") === "ok") return true; } catch { /* segue */ }
+  const ok = confirm("Abrir o VirusTotal com o SHA-256 deste arquivo?\n\n" +
+    "O hash sai deste navegador e vai para o VirusTotal (Google). O arquivo em si não é enviado. " +
+    "Esta pergunta não aparece de novo até você fechar a aba.");
+  if (ok) { try { sessionStorage.setItem("hashscan.vt", "ok"); } catch { /* segue */ } }
+  return ok;
 }
 
 // --- histórico na tela ------------------------------------------------------------
@@ -393,6 +502,24 @@ document.addEventListener("DOMContentLoaded", async () => {
     if ($("skipped-box").hidden) return;
     $("skipped-box").open = true;
     $("skipped-box").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  $("export-csv").addEventListener("click", () => current && exportCsv());
+  $("print").addEventListener("click", () => window.print());
+  $("trusted-export").addEventListener("click", exportTrusted);
+  $("trusted-clear").addEventListener("click", () => {
+    if (!confirm("Limpar a lista de confiáveis deste navegador?")) return;
+    trusted.save({}); current && refreshTrusted();
+  });
+  // Na impressão, abre os blocos recolhidos e mostra todas as pastas.
+  let reopen = [];
+  window.addEventListener("beforeprint", () => {
+    reopen = [...document.querySelectorAll("#report details:not([open])")];
+    for (const d of reopen) d.open = true;
+    if (collapsed.size) { reopen.collapsed = new Set(collapsed); collapsed.clear(); render(); }
+  });
+  window.addEventListener("afterprint", () => {
+    for (const d of reopen) d.open = false;
+    if (reopen.collapsed) { for (const c of reopen.collapsed) collapsed.add(c); render(); }
   });
   $("open-history").addEventListener("click", () => { showSection("history-view"); renderHistory(); });
   $("history-back").addEventListener("click", () => showSection(current ? "report" : "empty"));

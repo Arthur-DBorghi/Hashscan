@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from .. import __version__
 from ..parallel import MODE_LABELS, MODES, mode_settings
+from .. import allowlist
 from ..credentials import delete_key, load_key, save_key
 from . import core
 
@@ -96,6 +97,7 @@ class AgentApp:
         self.btn_stop = ttk.Button(bar, text="Parar", command=self.stop_scan, state="disabled")
         self.btn_stop.pack(side="left", padx=6)
         ttk.Button(bar, text="Chave abuse.ch…", command=self.change_key).pack(side="right")
+        ttk.Button(bar, text="Importar confiáveis…", command=self.import_trusted).pack(side="right", padx=6)
 
         modes = ttk.Frame(root, padding=(12, 8, 12, 0))
         modes.pack(fill="x")
@@ -151,7 +153,9 @@ class AgentApp:
         base = (f"Base: {count:,} hashes (atualizada em {updated[:16].replace('T', ' ')} UTC)"
                 .replace(",", ".") if count else "Base: vazia (só regras YARA)")
         key = "chave salva" if load_key() else "sem chave"
-        self.status.set(f"{base} · abuse.ch: {key}")
+        n = len(allowlist.load())
+        trusted = f" · {n} confiáve{'is' if n != 1 else 'l'}" if n else ""
+        self.status.set(f"{base} · abuse.ch: {key}{trusted}")
 
     def _update_mode_hint(self):
         m = self.mode.get()
@@ -254,6 +258,23 @@ class AgentApp:
             delete_key()
             self.refresh_status()
 
+    def import_trusted(self):
+        path = filedialog.askopenfilename(
+            title="Lista de confiáveis exportada pelo painel",
+            filetypes=[("Lista do hashscan", "*.json"), ("Todos os arquivos", "*.*")],
+            initialdir=str(Path.home() / "Downloads"))
+        if not path:
+            return
+        try:
+            new, total = allowlist.import_file(Path(path))
+        except (OSError, ValueError) as e:
+            messagebox.showerror("hashscan", f"Não consegui importar: {e}")
+            return
+        self.refresh_status()
+        self.write(f"\n{new} confiável(is) novo(s); lista com {total}. "
+                   "Eles não geram mais alerta de YARA nem de heurística "
+                   "(hash conhecido de malware continua alertando).\n", "dim")
+
     def start_update(self):
         key = load_key()
         if not key:
@@ -308,6 +329,8 @@ class AgentApp:
                 self.write(f"[!] {sev.upper():<6} ", sev)
                 self.write(f"{f.path}\n         {x['detail']}\n")
         s = report.to_dict()["summary"]
+        if s.get("trusted"):
+            self.write(f"{s['trusted']} arquivo(s) na lista de confiáveis não geraram alerta.\n", "dim")
         mins, secs = divmod(int(elapsed), 60)
         self.write(f"\n{s['scanned']} arquivo(s) em {mins:02d}:{secs:02d}, {s['skipped']} ignorado(s), "
                    f"{s['flagged']} suspeito(s).\n")

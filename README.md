@@ -112,6 +112,16 @@ Olham o nome e o começo do arquivo (até 256 KB), sem regras YARA. `--no-heuris
 
 O tipo real do arquivo vem dos primeiros bytes ("magic numbers"): `MZ` + cabeçalho `PE` (Windows), `\x7fELF` (Linux), `FEEDFACE`/`FEEDFACF` (macOS). Um texto que só começa com "MZ" não é confundido com programa.
 
+## Lista de confiáveis
+Falso positivo de um arquivo que você conhece? No painel, clique em **Confiável** e depois em **Exportar lista para o agente**. Importe o `.json` no agente (**Importar confiáveis…**) ou pelo terminal:
+```bash
+hashscan allowlist import hashscan-confiaveis.json
+hashscan allowlist list
+hashscan allowlist remove <sha256>
+hashscan scan ./pasta --no-allowlist     # ignora a lista
+```
+A exceção vale pelo SHA-256 (o conteúdo exato: se o arquivo mudar, volta a alertar) e silencia só regras YARA e heurísticas. **Hash conhecido de malware nunca é silenciado.** A lista fica em `~/.hashscan/confiaveis.json`.
+
 ## Relatório JSON
 ```json
 {

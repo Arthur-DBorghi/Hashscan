@@ -9,6 +9,9 @@ ou você arrasta um relatório `.json`. Nada fica salvo na nuvem.
 - Explica cada alerta (clique no nome da regra) e mostra os **ignorados** por motivo, com exemplos.
 - **Histórico local** (IndexedDB, só neste navegador; pode desligar e apagar) e **comparação** automática com o scan anterior da mesma máquina e pasta: alertas novos ganham a etiqueta "novo" e os que sumiram aparecem à parte.
 - Relatório de exemplo em `/#exemplo` e página `/como-funciona`.
+- **Exportar CSV** (separado por `;`, com BOM: abre direto no Excel em português) e **Imprimir / PDF** (layout claro, hash completo, blocos recolhidos abertos).
+- Link **VirusTotal** por arquivo, com aviso na primeira vez: o SHA-256 sai do navegador (o arquivo não).
+- **Confiável**: esconde o alerta neste navegador e exporta a lista para o agente importar.
 
 ## Custo
 Zero. É um Worker só com arquivos estáticos (sem `main`), e pedidos a arquivos estáticos

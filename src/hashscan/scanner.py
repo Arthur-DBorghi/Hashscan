@@ -7,7 +7,7 @@ from . import __version__
 from pathlib import Path
 
 from .db import HashDB
-from . import heuristics
+from . import allowlist, heuristics
 from .hashing import sha256_file
 from .yara_engine import YaraEngine
 from .walker import DEFAULT_EXCLUDES, SkippedFile, iter_files
@@ -19,6 +19,7 @@ class FileResult:
     size: int
     sha256: str
     findings: list[dict] = field(default_factory=list)
+    trusted: bool = False  # tinha alerta, mas está na lista de confiáveis
 
 
 @dataclass
@@ -42,6 +43,7 @@ class ScanReport:
                 "scanned": len(self.files),
                 "skipped": len(self.skipped),
                 "flagged": len(self.flagged),
+                "trusted": sum(1 for f in self.files if f.trusted),
                 "by_severity": dict(Counter(
                     f.get("severity", "unknown") for r in self.flagged for f in r.findings)),
             },
@@ -88,6 +90,7 @@ def scan(
     hash_db: HashDB | None = None,
     yara: YaraEngine | None = None,
     use_heuristics: bool = True,
+    trusted: set[str] | dict | None = None,
 ) -> ScanReport:
     """Varredura no próprio processo (usada pelo CLI quando --workers não é passado)."""
     report = ScanReport(root=str(root))
@@ -99,6 +102,8 @@ def scan(
         report.skipped.extend(skipped)
         if result is None:
             continue
+        if trusted:
+            allowlist.apply(result, trusted)
         report.files.append(result)
         if on_file:
             on_file(result)

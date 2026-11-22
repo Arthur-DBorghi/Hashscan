@@ -64,11 +64,17 @@
     <section id="report" hidden>
       <p id="example-banner" class="example-banner" hidden>
         Relatório de <strong>exemplo</strong>: arquivos, hashes e máquina fictícios.
-        Clique no nome de uma regra para ver a explicação.
+        <span class="hint">Clique no nome de uma regra para ver a explicação.</span>
       </p>
+      <div class="meta-row">
       <div class="meta">
         <h1 id="r-root"></h1>
         <p id="r-sub" class="muted"></p>
+      </div>
+      <div class="report-actions">
+        <button class="btn ghost" type="button" id="export-csv" title="Planilha com os suspeitos (abre no Excel)">Exportar CSV</button>
+        <button class="btn ghost" type="button" id="print" title="Imprimir ou salvar como PDF">Imprimir / PDF</button>
+      </div>
       </div>
 
       <div class="cards">
@@ -96,10 +102,22 @@
 
       <div class="table-wrap">
         <table id="table" hidden>
-          <thead><tr><th>Severidade</th><th>Arquivo</th><th>Motivo</th><th>Tamanho</th><th>SHA-256</th></tr></thead>
+          <thead><tr><th>Severidade</th><th>Arquivo</th><th>Motivo</th><th>Tamanho</th><th>SHA-256</th><th class="no-print"><span class="sr-only">Ações</span></th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
       </div>
+
+      <details id="trusted-box" class="skipped trusted" hidden>
+        <summary id="trusted-title">Marcados como confiáveis</summary>
+        <p class="muted small">Ficam guardados só neste navegador. Para o agente também parar de alertar,
+          exporte a lista e use <strong>Importar confiáveis…</strong> no agente
+          (ou <code>hashscan allowlist import</code>). Hash conhecido de malware nunca é silenciado.</p>
+        <ul id="trusted-list" class="sample"></ul>
+        <p class="actions-left">
+          <button class="btn primary" type="button" id="trusted-export">Exportar lista para o agente (.json)</button>
+          <button class="btn ghost danger" type="button" id="trusted-clear">Limpar lista</button>
+        </p>
+      </details>
 
       <details id="skipped-box" class="skipped" hidden>
         <summary id="skipped-title">Ignorados</summary>

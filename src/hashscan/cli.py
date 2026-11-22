@@ -8,6 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import __version__
+from . import allowlist
 from .db import HashDB, default_db_path
 from .feeds import fetch_malwarebazaar, get_auth_key, read_hashes_file
 from .parallel import MODES, mode_settings, scan_parallel
@@ -59,6 +60,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--rules", type=Path, metavar="PASTA",
                         help="pasta com regras .yar/.yara (padrão: regras do hashscan)")
     p_scan.add_argument("--no-yara", action="store_true", help="não aplica regras YARA")
+    p_scan.add_argument("--no-allowlist", action="store_true",
+                        help="ignora a lista de confiáveis (~/.hashscan/confiaveis.json)")
     p_scan.add_argument("--no-heuristics", action="store_true",
                         help="não aplica as heurísticas (nome, tipo real, entropia)")
     p_scan.add_argument("--yara-max-size", type=_parse_size, default=16 * 1024**2, metavar="TAMANHO",
@@ -80,6 +83,14 @@ def build_parser() -> argparse.ArgumentParser:
     src.add_argument("--file", type=Path, metavar="ARQUIVO",
                      help="importa de um arquivo local (TXT, CSV ou ZIP)")
     p_up.add_argument("--auth-key", help="Auth-Key do abuse.ch (ou variável ABUSECH_AUTH_KEY)")
+
+    p_allow = sub.add_parser("allowlist", help="lista de arquivos confiáveis (exportada pelo painel)")
+    allow_sub = p_allow.add_subparsers(dest="allow_cmd", required=True)
+    a_imp = allow_sub.add_parser("import", help="importa o .json exportado pelo painel")
+    a_imp.add_argument("file", type=Path)
+    allow_sub.add_parser("list", help="mostra os confiáveis")
+    a_rm = allow_sub.add_parser("remove", help="tira um arquivo da lista (pelo SHA-256)")
+    a_rm.add_argument("sha256")
 
     p_info = sub.add_parser("db-info", help="mostra o tamanho e a data da base")
     p_info.add_argument("--db", type=Path)
@@ -125,6 +136,7 @@ def cmd_scan(args) -> int:
                 sev = f.get("severity", "?").upper()
                 print(f"[!] {sev:<6} {result.path}: {f['detail']}")
 
+    trusted = {} if args.no_allowlist else allowlist.load()
     started = time.monotonic()
     try:
         if args.modo or args.workers:
@@ -139,11 +151,11 @@ def cmd_scan(args) -> int:
                 db_path=None if args.no_db else (args.db or default_db_path()),
                 rules_dir=args.rules, use_yara=not args.no_yara, on_file=on_file,
                 yara_max_size=args.yara_max_size or None,
-                use_heuristics=not args.no_heuristics)
+                use_heuristics=not args.no_heuristics, trusted=trusted)
         else:
             report = scan(args.path, excludes=excludes, max_size=args.max_size,
                           on_file=on_file, hash_db=db, yara=yara,
-                          use_heuristics=not args.no_heuristics)
+                          use_heuristics=not args.no_heuristics, trusted=trusted)
     finally:
         if db:
             db.close()
@@ -203,6 +215,28 @@ def cmd_update_db(args) -> int:
     return EXIT_CLEAN
 
 
+def cmd_allowlist(args) -> int:
+    if args.allow_cmd == "import":
+        try:
+            new, total = allowlist.import_file(args.file)
+        except (OSError, ValueError) as e:
+            print(f"erro: {e}", file=sys.stderr)
+            return EXIT_ERROR
+        print(f"{new} confiável(is) novo(s). Lista com {total} em {allowlist.default_path()}.")
+        return EXIT_CLEAN
+    if args.allow_cmd == "remove":
+        if allowlist.remove(args.sha256):
+            print("Removido da lista de confiáveis.")
+            return EXIT_CLEAN
+        print("erro: esse SHA-256 não está na lista.", file=sys.stderr)
+        return EXIT_ERROR
+    entries = allowlist.load()
+    print(f"{len(entries)} confiável(is) em {allowlist.default_path()}")
+    for e in entries.values():
+        print(f"  {e['sha256'][:16]}…  {e.get('path', '')}  ({', '.join(e.get('rules', []))})")
+    return EXIT_CLEAN
+
+
 def cmd_db_info(args) -> int:
     db_path = args.db or default_db_path()
     if not db_path.exists():
@@ -231,7 +265,8 @@ def main(argv: list[str] | None = None) -> int:
     multiprocessing.freeze_support()
     args = build_parser().parse_args(argv)
     commands = {"scan": cmd_scan, "update-db": cmd_update_db, "db-info": cmd_db_info,
-                "rules": cmd_rules}
+                "rules": cmd_rules,
+                "allowlist": cmd_allowlist}
     return commands[args.command](args)
 
 

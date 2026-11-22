@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .. import __version__
+from .. import allowlist
 from ..db import HashDB, default_db_path
 from ..feeds import fetch_malwarebazaar
 from ..paths import home_dir
@@ -71,7 +72,7 @@ def run_scan(folder: Path, on_file=None, mode: str = "suave",
     started = time.monotonic()
     report = scan_parallel(Path(folder), workers=workers, priority=priority,
                            db_path=default_db_path(), on_file=on_file, stop=stop,
-                           on_progress=on_progress)
+                           on_progress=on_progress, trusted=allowlist.load())
     return report, time.monotonic() - started
 
 
