@@ -1,11 +1,14 @@
 name: release
+# Só roda quando uma tag v* é enviada (ex.: git tag v1.1.0 && git push origin v1.1.0).
+# Gera o pacote Python e o instalador do agente e cria o Release com os dois.
+# A base de hashes do MalwareBazaar NÃO é incluída (termos da abuse.ch).
 on:
   push:
     tags: ["v*"]
 permissions:
   contents: write
 jobs:
-  release:
+  python:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,7 +18,49 @@ jobs:
       - run: pip install -e ".[dev]" build
       - run: pytest -q
       - run: python -m build
-      - name: Cria o Release com os pacotes
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: dist/*
+
+  instalador:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: |
+          pip install -e ".[dev]" pyinstaller
+          pytest -q
+      - run: pyinstaller --noconfirm --clean --windowed --name hashscan-agente --collect-data hashscan packaging/agent_entry.py
+      - shell: pwsh
+        run: |
+          $p = Start-Process dist\hashscan-agente\hashscan-agente.exe -ArgumentList "--selftest" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "selftest falhou: $($p.ExitCode)" }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $v = python -c "import hashscan; print(hashscan.__version__)"
+          & $iscc "/DAppVersion=$v" packaging\hashscan-agente.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup falhou" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: dist-installer/*.exe
+
+  release:
+    needs: [python, instalador]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Cria o Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "hashscan $GITHUB_REF_NAME" --generate-notes
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* \
+            --title "hashscan $GITHUB_REF_NAME" \
+            --notes "Instalador do agente para Windows (hashscan-agente-setup-*.exe) e pacote Python. Veja o CHANGELOG.md. A base de hashes não está incluída: cada usuário baixa a sua com a própria Auth-Key do abuse.ch."

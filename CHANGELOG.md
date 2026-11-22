@@ -13,6 +13,8 @@
 - Painel: exportar CSV, imprimir/PDF, link para o VirusTotal e "Confiável" com exportação da lista. Agente e CLI importam a lista (`allowlist import|list|remove`, `--no-allowlist`); hash conhecido de malware nunca é silenciado.
 - `Executavel_Empacotado` ignora programas do Windows com assinatura Authenticode embutida (corta o ruído de instaladores legítimos).
 - Agente: log quebra linhas longas e tem barra de rolagem.
+- `update-db` e o botão Atualizar base respeitam os intervalos do abuse.ch (5 min para a lista recente, 1 h para a completa).
+- README reescrito (capturas do painel, diagrama, destaques técnicos, termos do MalwareBazaar); Release passa a incluir o instalador do agente.
 - Pasta de dados única: `~/.hashscan` (ou `HASHSCAN_HOME`).
 
 ## 1.0.0 — 2026-11
