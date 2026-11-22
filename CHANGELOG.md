@@ -11,6 +11,8 @@
 - Heurísticas (`heuristics.py`): executável disfarçado, nome com RTLO, extensão dupla, texto com conteúdo aleatório e executável empacotado; `--no-heuristics`.
 - Painel: relatório de exemplo (`/#exemplo`), explicação de cada alerta, página Como funciona, ignorados por motivo, histórico local com comparação e visão por pasta. O agente passa a mandar os ignorados (contagem e até 100 exemplos) no resumo.
 - Painel: exportar CSV, imprimir/PDF, link para o VirusTotal e "Confiável" com exportação da lista. Agente e CLI importam a lista (`allowlist import|list|remove`, `--no-allowlist`); hash conhecido de malware nunca é silenciado.
+- `Executavel_Empacotado` ignora programas do Windows com assinatura Authenticode embutida (corta o ruído de instaladores legítimos).
+- Agente: log quebra linhas longas e tem barra de rolagem.
 - Pasta de dados única: `~/.hashscan` (ou `HASHSCAN_HOME`).
 
 ## 1.0.0 — 2026-11

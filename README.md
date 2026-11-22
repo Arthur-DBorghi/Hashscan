@@ -106,7 +106,7 @@ Olham o nome e o começo do arquivo (até 256 KB), sem regras YARA. `--no-heuris
 | `Nome_Com_RTLO` | high | caractere invisível U+202E que inverte o nome na tela (`fatura‮fdp.exe` aparece como `fatura exe.pdf`) |
 | `Extensao_Dupla` | medium | `nota.pdf.exe` (o Windows esconde a última extensão) |
 | `Texto_Com_Conteudo_Aleatorio` | medium | `.txt`, `.csv`, `.ps1`… com entropia ≥ 7,5 — parece criptografado, como depois de um ransomware |
-| `Executavel_Empacotado` | low | programa com entropia ≥ 7,2 (compactado ou criptografado). Instaladores legítimos também são assim |
+| `Executavel_Empacotado` | low | programa do Windows **sem assinatura digital** e com entropia ≥ 7,2 (compactado ou criptografado). Programas assinados ficam de fora: no primeiro teste real, 11 de 12 alertas eram instaladores legítimos assinados. Só se verifica se a assinatura existe, não se é válida |
 
 **Entropia** (de Shannon) mede o quanto os bytes parecem aleatórios: 0 = sempre o mesmo byte, 8 = totalmente aleatório. Texto comum fica entre 3 e 5,5; zip, jpg e dados criptografados ficam perto de 8. Por isso a entropia só é usada em programas e em arquivos de texto: em imagem ou zip, ela é sempre alta.
 

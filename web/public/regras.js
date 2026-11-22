@@ -57,9 +57,10 @@ window.HASHSCAN_REGRAS = {
     fazer: "Tente abrir. Se estiver ilegível e vários arquivos estiverem assim, desconecte da rede e procure ajuda: pode ser ransomware.",
   },
   "heur.Executavel_Empacotado": {
-    titulo: "Programa empacotado",
-    procura: "Um programa cujos bytes parecem aleatórios (entropia ≥ 7,2): está compactado ou criptografado. Malware faz isso para esconder o código.",
-    falso: "Comum: instaladores e programas portáteis legítimos também são compactados. Por isso a severidade é baixa.",
-    fazer: "Só um indício. Considere junto com a origem do arquivo e os outros alertas.",
+    titulo: "Programa empacotado sem assinatura",
+    procura: "Um programa do Windows sem assinatura digital cujos bytes parecem aleatórios (entropia ≥ 7,2): está compactado ou criptografado. Malware faz isso para esconder o código. Programas assinados ficam de fora, porque instaladores de empresas quase sempre são assinados.",
+    falso: "Programas portáteis e ferramentas pequenas costumam não ter assinatura. O hashscan só verifica se a assinatura existe, não se é válida.",
+    fazer: "Veja de onde veio. Se foi do site oficial e você esperava esse programa, pode marcar como confiável.",
   },
+
 };

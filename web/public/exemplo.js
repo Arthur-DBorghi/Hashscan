@@ -29,7 +29,7 @@
       f("~\\Documentos\\clientes-2026.csv", 245760, [
         heur("Texto_Com_Conteudo_Aleatorio", "medium", ".csv com conteúdo que parece criptografado (entropia 7.99)")]),
       f("~\\Downloads\\ferramenta-portatil.exe", 5242880, [
-        heur("Executavel_Empacotado", "low", "programa compactado ou criptografado (entropia 7.81)")]),
+        heur("Executavel_Empacotado", "low", "programa sem assinatura digital, compactado ou criptografado (entropia 7.81)")]),
       f("~\\Downloads\\teste\\eicar.com", 68, [
         yara("eicar.EICAR_Test_File", "info", "Arquivo de teste EICAR (inofensivo)")]),
     ],

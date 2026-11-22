@@ -7,8 +7,11 @@
 - Extensao_Dupla (medium): "nota.pdf.exe" — o Windows esconde a última extensão.
 - Texto_Com_Conteudo_Aleatorio (medium): arquivo de texto (.txt, .csv, .ps1...)
   cujo conteúdo parece criptografado. É o que sobra depois de um ransomware.
-- Executavel_Empacotado (low): programa com entropia alta (compactado ou
-  criptografado). Instaladores legítimos também são assim: só um indício.
+- Executavel_Empacotado (low): programa do Windows SEM assinatura digital e com
+  entropia alta (compactado ou criptografado). Programas assinados ficam de
+  fora: instaladores de empresas quase sempre são assinados e compactados.
+  Só verificamos se a assinatura existe, não se é válida (isso exigiria a API
+  do Windows); uma assinatura falsa ainda passa.
 
 Entropia de Shannon: 0 = sempre o mesmo byte; 8 = bytes totalmente aleatórios.
 Texto comum fica entre 4 e 5,5; zip, jpg e dados criptografados, perto de 8.
@@ -58,6 +61,32 @@ def executable_kind(header: bytes) -> str | None:
     return None
 
 
+def has_signature(header: bytes, file_size: int) -> bool:
+    """True se o programa do Windows tem assinatura Authenticode embutida.
+
+    Lê a entrada 4 (Certificate Table) do diretório de dados do cabeçalho PE.
+    Nela, o endereço é uma posição no arquivo, e o bloco precisa caber nele.
+    """
+    try:
+        pe = struct.unpack_from("<I", header, 0x3C)[0]
+        if header[pe:pe + 4] != b"PE\0\0":
+            return False
+        opt = pe + 24  # assinatura (4) + cabeçalho COFF (20)
+        magic = struct.unpack_from("<H", header, opt)[0]
+        if magic == 0x10B:      # PE32
+            count_at, dirs_at = opt + 92, opt + 96
+        elif magic == 0x20B:    # PE32+ (64 bits)
+            count_at, dirs_at = opt + 108, opt + 112
+        else:
+            return False
+        if struct.unpack_from("<I", header, count_at)[0] <= 4:
+            return False
+        offset, size = struct.unpack_from("<II", header, dirs_at + 4 * 8)
+        return size > 0 and offset > 0 and offset + size <= file_size
+    except struct.error:
+        return False
+
+
 def _finding(rule: str, severity: str, detail: str) -> dict:
     return {"type": "heuristic", "rule": f"heur.{rule}", "severity": severity,
             "detail": f"heurística {rule}: {detail}"}
@@ -85,11 +114,11 @@ def analyze(path: Path, size: int) -> list[dict]:
     if kind and ext in DISGUISE_EXTS:
         findings.append(_finding("Executavel_Disfarcado", "high",
                                  f"programa de {kind} com extensão .{ext}"))
-    elif kind:
+    elif kind and not (kind == "Windows" and has_signature(sample, size)):
         e = entropy(sample)
         if e >= PACKED_ENTROPY:
             findings.append(_finding("Executavel_Empacotado", "low",
-                                     f"programa compactado ou criptografado (entropia {e:.2f})"))
+                                     f"programa sem assinatura digital, compactado ou criptografado (entropia {e:.2f})"))
     elif ext in TEXT_EXTS and size >= TEXT_MIN_SIZE:
         e = entropy(sample)
         if e >= TEXT_ENTROPY:
