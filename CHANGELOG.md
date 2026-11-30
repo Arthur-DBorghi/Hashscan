@@ -1,10 +1,8 @@
 # Changelog
 
-## Não lançado
+## 1.1.0 — 2026-11-30
 - `hashscan amostras <pasta>`: gera 300 arquivos inofensivos (29 que devem ser marcados, 271 que não) com `GABARITO.csv`; `--eicar` e `--zip`. O Release passa a anexar `hashscan-amostras.zip`.
 - Teste automático que escaneia as amostras e compara com o gabarito.
-
-## 1.1.0 — em desenvolvimento
 - Agente com janela para Windows (`hashscan-agente`), com instalador `.exe` (PyInstaller + Inno Setup) gerado no GitHub Actions.
 - A Auth-Key do abuse.ch é pedida na primeira execução e guardada com a DPAPI do Windows; o CLI também passa a usar a chave salva.
 - Painel web estático (Cloudflare Workers, sem banco): recebe o resumo pelo endereço (`#`) ou por arquivo `.json`.
