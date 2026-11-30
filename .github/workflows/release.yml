@@ -3,9 +3,14 @@ name: release
 # Gera o pacote Python, o instalador do agente e o zip de amostras (hashscan-amostras.zip)
 # e cria o Release com tudo.
 # A base de hashes do MalwareBazaar NÃO é incluída (termos da abuse.ch).
+# Também roda quando o Release é publicado pela página do GitHub (a tag nasce junto).
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
+concurrency:
+  group: release-${{ github.ref_name }}
 permissions:
   contents: write
 jobs:
@@ -66,6 +71,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/* \
-            --title "hashscan $GITHUB_REF_NAME" \
-            --notes "Instalador do agente para Windows (hashscan-agente-setup-*.exe), pacote Python e hashscan-amostras.zip (300 arquivos inofensivos para testar o scan, sem EICAR). Veja o CHANGELOG.md. A base de hashes não está incluída: cada usuário baixa a sua com a própria Auth-Key do abuse.ch."
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" out/* \
+              --title "hashscan $GITHUB_REF_NAME" \
+              --notes "Instalador do agente para Windows (hashscan-agente-setup-*.exe), pacote Python e hashscan-amostras.zip (300 arquivos inofensivos para testar o scan, sem EICAR). Veja o CHANGELOG.md. A base de hashes não está incluída: cada usuário baixa a sua com a própria Auth-Key do abuse.ch."
+          fi
