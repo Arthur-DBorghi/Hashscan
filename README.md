@@ -53,6 +53,7 @@ flowchart LR
 - **Feito a partir de uso real.** Nos testes em dois PCs (83 GB em 56 s e 48 GB em 53 s): arquivos do OneDrive "só na nuvem" deixaram de ser baixados à força, o YARA passou a pular arquivos acima de 16 MB (ISOs de vários GB estouravam o tempo limite), um manifesto de módulo do PowerShell deixou de ser falso positivo e a heurística de "programa empacotado" passou a ignorar programas com assinatura digital: 11 de 12 alertas eram instaladores legítimos assinados.
 - **Assinatura digital lida no cabeçalho PE**, sem bibliotecas: a tabela de certificado (entrada 4 do diretório de dados, 32 e 64 bits). Testado com o `python.exe` real no Windows.
 - **Privacidade por padrão.** Caminhos com o nome de usuário são mascarados (`C:\Users\fulano` → `~`); a chave do abuse.ch fica criptografada com a **DPAPI** do Windows; o histórico do painel fica no IndexedDB do navegador e pode ser desligado.
+- **Conjunto de testes com gabarito.** `hashscan amostras` gera 300 arquivos inofensivos, 29 que devem ser marcados e 271 que não, e um teste automático confere o resultado dos dois lados (falso positivo e falso negativo). O mesmo conjunto vai no Release para qualquer pessoa testar o agente na mão.
 - **Testes sem malware de verdade.** O arquivo de teste EICAR é montado em pasta temporária, hashes de arquivos inofensivos são plantados na base e os cabeçalhos de programa usados nas heurísticas são falsos (não executam nada). A assinatura do EICAR fica dividida e em hexadecimal na regra, para o próprio antivírus não apagar o arquivo.
 - **CI em Windows e Linux** (Python 3.10 e 3.13) a cada push. O build do agente gera o `.exe`, roda um autoteste **dentro do executável** (regras + scan com 2 processos) e só então monta o instalador.
 
@@ -107,6 +108,7 @@ hashscan scan ./pasta --modo rapido       # todos os núcleos menos um
 hashscan scan ./pasta -j 4                # escolhe o número de processos
 hashscan scan ./pasta --exclude "*.log" --max-size 50M
 hashscan scan ./pasta --no-db | --no-yara | --no-heuristics | --no-allowlist
+hashscan amostras ./teste                 # gera 300 arquivos inofensivos para testar (veja abaixo)
 ```
 
 ```
@@ -198,6 +200,36 @@ hashscan allowlist remove <sha256>
 
 A exceção vale pelo SHA-256 (se o arquivo mudar, volta a alertar) e silencia só regras YARA e heurísticas. **Hash conhecido de malware nunca é silenciado.**
 
+## Amostras para testar
+
+Quer ver o hashscan funcionando sem procurar malware? Ele gera uma pasta com **300 arquivos inofensivos**, sendo **29 que devem ser marcados** (um ou mais por regra e por heurística) e 271 que devem ficar limpos, entre eles 10 "quase-gatilhos" que parecem suspeitos mas não são (teste de falso positivo).
+
+**Baixar pronto:** cada [Release](https://github.com/Arthur-DBorghi/Hashscan/releases) traz o `hashscan-amostras.zip`. Extraia, abra o agente, escolha a pasta `amostras` e clique em **Escanear**.
+
+**Ou gerar pelo CLI** (o resultado é sempre o mesmo):
+
+```bash
+hashscan amostras ./teste            # cria ./teste/amostras e ./teste/GABARITO.csv
+hashscan scan ./teste/amostras --no-db
+```
+
+Resultado esperado: `300 arquivo(s) escaneado(s)`, `29 suspeito(s)` e `Alertas: 11 high, 15 medium, 3 low`. O `GABARITO.csv` diz o que cada arquivo deve produzir.
+
+| Pasta | Arquivos | O que dispara |
+|---|---|---|
+| `gatilhos/baixa-e-executa` | 4 | YARA `Script_Download_And_Execute` (high) |
+| `gatilhos/powershell-codificado` | 4 | YARA `PowerShell_Encoded_Command` (medium) |
+| `gatilhos/powershell-decodifica-executa` | 3 | YARA `PowerShell_Decode_And_Execute` (medium) |
+| `gatilhos/executavel-disfarcado` | 4 | `Executavel_Disfarcado` (high) |
+| `gatilhos/rtlo` | 3 | `Nome_Com_RTLO` (high) |
+| `gatilhos/extensao-dupla` | 4 | `Extensao_Dupla` (medium) |
+| `gatilhos/texto-aleatorio` | 4 | `Texto_Com_Conteudo_Aleatorio` (medium) |
+| `gatilhos/executavel-empacotado` | 3 | `Executavel_Empacotado` (low) |
+| `quase-gatilhos` | 10 | nada (não pode marcar) |
+| demais pastas | 261 | nada (texto, CSV, JSON, HTML, scripts, logs...) |
+
+Nada ali é malware: os payloads em Base64 só imprimem texto, os endereços usam `.invalid` e os "programas" são só um cabeçalho sem código. O arquivo EICAR fica de fora por padrão, porque o antivírus do Windows costuma apagá-lo; `hashscan amostras ./teste --eicar` acrescenta 3. Se algum arquivo sumir da pasta, foi o antivírus: confira com o `GABARITO.csv`.
+
 ## Relatório JSON
 
 ```json
@@ -226,6 +258,7 @@ src/hashscan/
   db.py           base de hashes em SQLite
   feeds.py        download da lista do MalwareBazaar (com os intervalos do abuse.ch)
   allowlist.py    lista de confiáveis
+  amostras.py     gera os 300 arquivos de teste e o gabarito
   credentials.py  guarda a Auth-Key (DPAPI no Windows)
   agent/          agente com janela (core.py = lógica, gui.py = tkinter)
 packaging/        PyInstaller + Inno Setup (instalador .exe)
@@ -239,7 +272,7 @@ tests/            pytest
 pytest
 ```
 
-Nenhum teste usa malware de verdade. Se o antivírus da máquina bloquear o arquivo EICAR temporário, esses testes aparecem como "skipped". No GitHub Actions, tudo roda no Windows e no Linux, com Python 3.10 e 3.13.
+Nenhum teste usa malware de verdade. Um deles gera as [amostras](#amostras-para-testar), escaneia e confere se foram marcados exatamente os 29 arquivos do gabarito, sem falso positivo nem falso negativo. Se o antivírus da máquina bloquear o arquivo EICAR temporário, esses testes aparecem como "skipped". No GitHub Actions, tudo roda no Windows e no Linux, com Python 3.10 e 3.13.
 
 ## Limitações
 

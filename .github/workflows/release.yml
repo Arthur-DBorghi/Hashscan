@@ -1,6 +1,7 @@
 name: release
 # Só roda quando uma tag v* é enviada (ex.: git tag v1.1.0 && git push origin v1.1.0).
-# Gera o pacote Python e o instalador do agente e cria o Release com os dois.
+# Gera o pacote Python, o instalador do agente e o zip de amostras (hashscan-amostras.zip)
+# e cria o Release com tudo.
 # A base de hashes do MalwareBazaar NÃO é incluída (termos da abuse.ch).
 on:
   push:
@@ -18,6 +19,10 @@ jobs:
       - run: pip install -e ".[dev]" build
       - run: pytest -q
       - run: python -m build
+      - name: Gera o zip de amostras para testar o hashscan
+        run: |
+          hashscan amostras hashscan-amostras --zip
+          mv hashscan-amostras.zip dist/
       - uses: actions/upload-artifact@v4
         with:
           name: python-dist
@@ -63,4 +68,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" out/* \
             --title "hashscan $GITHUB_REF_NAME" \
-            --notes "Instalador do agente para Windows (hashscan-agente-setup-*.exe) e pacote Python. Veja o CHANGELOG.md. A base de hashes não está incluída: cada usuário baixa a sua com a própria Auth-Key do abuse.ch."
+            --notes "Instalador do agente para Windows (hashscan-agente-setup-*.exe), pacote Python e hashscan-amostras.zip (300 arquivos inofensivos para testar o scan, sem EICAR). Veja o CHANGELOG.md. A base de hashes não está incluída: cada usuário baixa a sua com a própria Auth-Key do abuse.ch."

@@ -92,6 +92,12 @@ def build_parser() -> argparse.ArgumentParser:
     a_rm = allow_sub.add_parser("remove", help="tira um arquivo da lista (pelo SHA-256)")
     a_rm.add_argument("sha256")
 
+    p_sam = sub.add_parser("amostras", help="gera 300 arquivos inofensivos para testar o hashscan")
+    p_sam.add_argument("destino", type=Path, help="pasta de destino (recebe amostras/ e GABARITO.csv)")
+    p_sam.add_argument("--eicar", action="store_true",
+                       help="inclui 3 arquivos EICAR (o antivírus do Windows pode apagá-los)")
+    p_sam.add_argument("--zip", action="store_true", help="também cria <destino>.zip")
+
     p_info = sub.add_parser("db-info", help="mostra o tamanho e a data da base")
     p_info.add_argument("--db", type=Path)
     return parser
@@ -271,12 +277,28 @@ def cmd_rules(args) -> int:
     return EXIT_CLEAN
 
 
+def cmd_amostras(args) -> int:
+    from . import amostras
+    try:
+        pasta, itens = amostras.gerar(args.destino, com_eicar=args.eicar, zip_=args.zip)
+    except FileExistsError as e:
+        print(f"erro: {e}", file=sys.stderr)
+        return EXIT_ERROR
+    marcar = len(amostras.esperados(itens))
+    print(f"{len(itens)} arquivos em {pasta}")
+    print(f"{marcar} devem ser marcados e {len(itens) - marcar} devem ficar limpos (veja GABARITO.csv).")
+    if args.zip:
+        print(f"zip: {Path(args.destino).resolve()}.zip")
+    print(f"Teste com: hashscan scan \"{pasta}\" --no-db")
+    return EXIT_CLEAN
+
+
 def main(argv: list[str] | None = None) -> int:
     import multiprocessing
     multiprocessing.freeze_support()
     args = build_parser().parse_args(argv)
     commands = {"scan": cmd_scan, "update-db": cmd_update_db, "db-info": cmd_db_info,
-                "rules": cmd_rules,
+                "rules": cmd_rules, "amostras": cmd_amostras,
                 "allowlist": cmd_allowlist}
     return commands[args.command](args)
 
