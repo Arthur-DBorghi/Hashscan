@@ -3,11 +3,11 @@
 [![tests](https://github.com/Arthur-DBorghi/Hashscan/actions/workflows/tests.yml/badge.svg)](https://github.com/Arthur-DBorghi/Hashscan/actions/workflows/tests.yml)
 [![agente-windows](https://github.com/Arthur-DBorghi/Hashscan/actions/workflows/agente-windows.yml/badge.svg)](https://github.com/Arthur-DBorghi/Hashscan/actions/workflows/agente-windows.yml)
 
-Scanner de arquivos feito para **estudo e portfólio**: um agente para Windows (e um CLI) varre uma pasta e aponta arquivos suspeitos por **hash conhecido**, **regras YARA-X** e **heurísticas**. O resultado aparece num **painel web** que roda inteiro no navegador, **sem enviar nem guardar nada na nuvem**.
+Fiz o hashscan para estudar como funciona um scanner de arquivos por dentro e para ter no portfólio. Você escolhe uma pasta, ele confere cada arquivo e aponta o que parece suspeito, de três jeitos: pelo **hash** (comparando com uma lista de malwares conhecidos), por **regras YARA-X** e por algumas **heurísticas** simples. Dá para usar por um agente com janela no Windows ou pela linha de comando, e o resultado abre num **painel web** que roda inteiro no navegador. Nada é enviado nem guardado na nuvem.
 
 **▶ [Ver o painel com um relatório de exemplo](https://hashscan-painel.arthur-defborghi.workers.dev/#exemplo)** · [Como funciona](https://hashscan-painel.arthur-defborghi.workers.dev/como-funciona)
 
-> **Não é antivírus.** Não protege em tempo real, não remove nada e não substitui o Microsoft Defender. Um alerta quer dizer "vale olhar", não "é vírus".
+> **Isto não é um antivírus.** Ele não fica protegendo o PC em tempo real, não apaga nada e não substitui o Microsoft Defender. Quando ele marca um arquivo, quer dizer "vale dar uma olhada", não "é vírus".
 
 <details>
 <summary><b>In English</b></summary>
@@ -21,13 +21,13 @@ hashscan is a study/portfolio file scanner. A Windows agent (with an installer) 
 
 ## O que ele procura
 
-| Camada | Como | Exemplo |
+| Camada | Como funciona | Exemplo |
 |---|---|---|
-| **Hash conhecido** | SHA-256 de cada arquivo comparado com a lista do [MalwareBazaar](https://bazaar.abuse.ch/) | cópia exata de um malware já catalogado |
-| **Regras YARA-X** | 4 regras próprias, comentadas, em arquivos de até 16 MB | `powershell -enc <Base64>`, script que baixa **e** executa |
-| **Heurísticas** | nome do arquivo e primeiros bytes (tipo real, entropia, assinatura digital) | `foto.jpg` que é um `.exe`, `nota.pdf.exe`, `.csv` que parece criptografado |
+| **Hash conhecido** | calcula o SHA-256 de cada arquivo e compara com a lista do [MalwareBazaar](https://bazaar.abuse.ch/) | uma cópia exata de um malware que já foi catalogado |
+| **Regras YARA-X** | 4 regras que eu escrevi e comentei, aplicadas em arquivos de até 16 MB | `powershell -enc <Base64>`, um script que baixa algo **e** executa |
+| **Heurísticas** | olham o nome e os primeiros bytes do arquivo (tipo real, entropia, assinatura digital) | um `foto.jpg` que na verdade é `.exe`, `nota.pdf.exe`, um `.csv` que parece criptografado |
 
-Detalhes de cada regra e heurística em [Regras e heurísticas](#regras-e-heurísticas).
+Expliquei cada regra e heurística em [Regras e heurísticas](#regras-e-heurísticas).
 
 ## Como funciona
 
@@ -45,43 +45,49 @@ flowchart LR
   N -. "✕ o # nunca vai ao servidor" .-x P
 ```
 
-- O agente analisa os arquivos no computador e salva o relatório completo lá.
-- Ao terminar, abre o painel com um **resumo** (só os suspeitos e os ignorados) depois do `#` do endereço: JSON → gzip → base64url. O navegador não envia essa parte a servidor nenhum.
-- O painel é um Worker da Cloudflare **só com arquivos estáticos**: sem banco, sem código no servidor, custo zero. A política de segurança da página (`connect-src 'none'`) impede que ela envie qualquer dado.
+Todo o trabalho pesado acontece no seu computador. O agente analisa os arquivos e salva o relatório completo ali mesmo.
 
-## Destaques técnicos
+Quando termina, ele abre o painel levando um resumo (só os suspeitos e os ignorados) depois do `#` do endereço, em JSON compactado com gzip e base64url. Escolhi esse caminho porque o navegador nunca manda essa parte do endereço para o servidor.
 
-- **Scan em processos, não threads.** O YARA-X segura o GIL do Python, então threads não aceleram e travavam a janela. Os arquivos vão em lotes (32 arquivos ou 64 MB) para vários processos, com três modos: **suave** (1 processo em modo de fundo do Windows, CPU e disco com prioridade baixa), **equilibrado** e **rápido**. **Parar** encerra os processos na hora.
-- **Feito a partir de uso real.** Nos testes em dois PCs (83 GB em 56 s e 48 GB em 53 s): arquivos do OneDrive "só na nuvem" deixaram de ser baixados à força, o YARA passou a pular arquivos acima de 16 MB (ISOs de vários GB estouravam o tempo limite), um manifesto de módulo do PowerShell deixou de ser falso positivo e a heurística de "programa empacotado" passou a ignorar programas com assinatura digital: 11 de 12 alertas eram instaladores legítimos assinados.
-- **Assinatura digital lida no cabeçalho PE**, sem bibliotecas: a tabela de certificado (entrada 4 do diretório de dados, 32 e 64 bits). Testado com o `python.exe` real no Windows.
-- **Privacidade por padrão.** Caminhos com o nome de usuário são mascarados (`C:\Users\fulano` → `~`); a chave do abuse.ch fica criptografada com a **DPAPI** do Windows; o histórico do painel fica no IndexedDB do navegador e pode ser desligado.
-- **Conjunto de testes com gabarito.** `hashscan amostras` gera 300 arquivos inofensivos, 29 que devem ser marcados e 271 que não, e um teste automático confere o resultado dos dois lados (falso positivo e falso negativo). O mesmo conjunto vai no Release para qualquer pessoa testar o agente na mão.
-- **Testes sem malware de verdade.** O arquivo de teste EICAR é montado em pasta temporária, hashes de arquivos inofensivos são plantados na base e os cabeçalhos de programa usados nas heurísticas são falsos (não executam nada). A assinatura do EICAR fica dividida e em hexadecimal na regra, para o próprio antivírus não apagar o arquivo.
-- **CI em Windows e Linux** (Python 3.10 e 3.13) a cada push. O build do agente gera o `.exe`, roda um autoteste **dentro do executável** (regras + scan com 2 processos) e só então monta o instalador.
+O painel é um Worker da Cloudflare só com arquivos estáticos: não tem banco, não roda código no servidor e não custa nada. Para garantir, a política de segurança da página (`connect-src 'none'`) bloqueia qualquer envio de dados.
+
+## O que eu aprendi fazendo
+
+- **Processos em vez de threads.** Comecei com threads e a janela travava. Descobri que o YARA-X segura o GIL do Python, então as threads não aceleravam nada. Troquei por processos separados, que recebem os arquivos em lotes (32 arquivos ou 64 MB). Criei três modos: **suave** (1 processo em modo de fundo do Windows, com CPU e disco em prioridade baixa), **equilibrado** e **rápido**. O **Parar** encerra os processos na hora.
+- **Ajustes que vieram do uso de verdade.** Rodei em dois PCs (83 GB em 56 s e 48 GB em 53 s) e corrigi o que apareceu:
+  - os arquivos do OneDrive que ficam só na nuvem estavam sendo baixados à força;
+  - ISOs de vários GB estouravam o tempo limite do YARA, então ele passou a pular arquivos acima de 16 MB;
+  - um manifesto de módulo do PowerShell dava falso positivo;
+  - 11 de 12 alertas de "programa empacotado" eram instaladores legítimos e assinados, então a heurística passou a ignorar programas com assinatura digital.
+- **Assinatura digital lida direto do cabeçalho PE.** Fiz sem biblioteca nenhuma: leio a tabela de certificado (entrada 4 do diretório de dados, em 32 e 64 bits). Testei com o `python.exe` de verdade no Windows.
+- **Privacidade desde o começo.** Os caminhos com o seu nome de usuário aparecem mascarados (`C:\Users\fulano` vira `~`). A chave do abuse.ch fica criptografada com a **DPAPI** do Windows. O histórico do painel fica no IndexedDB do seu navegador, e dá para desligar.
+- **Um gabarito para conferir o resultado.** O comando `hashscan amostras` gera 300 arquivos inofensivos, dos quais 29 devem ser marcados e 271 não. Um teste automático confere os dois lados: se marcou algo que não devia (falso positivo) ou se deixou passar algo (falso negativo). O mesmo pacote vai no Release, para qualquer pessoa testar o agente.
+- **Testes sem malware de verdade.** O arquivo de teste EICAR é montado numa pasta temporária, os hashes que uso são de arquivos inofensivos e os cabeçalhos de programa das heurísticas são falsos, não executam nada. Na regra, a assinatura do EICAR fica dividida e em hexadecimal, senão o próprio antivírus apagaria o arquivo da regra.
+- **CI no Windows e no Linux** (Python 3.10 e 3.13) a cada push. O build do agente gera o `.exe`, roda um autoteste **dentro do executável** (carrega as regras e faz um scan com 2 processos) e só depois monta o instalador.
 
 ## Agente para Windows
 
-Baixe `hashscan-agente-setup-<versão>.exe` na página de [Releases](https://github.com/Arthur-DBorghi/Hashscan/releases) e instale. Não precisa de administrador.
+Baixe o `hashscan-agente-setup-<versão>.exe` na página de [Releases](https://github.com/Arthur-DBorghi/Hashscan/releases) e instale. Não precisa ser administrador.
 
-> O instalador não tem assinatura digital (é paga), então o Windows SmartScreen pode avisar "o Windows protegeu o computador". Clique em **Mais informações → Executar assim mesmo**.
+> O instalador não tem assinatura digital (ela é paga), então o SmartScreen do Windows pode mostrar "o Windows protegeu o computador". É só clicar em **Mais informações → Executar assim mesmo**.
 
-1. Na primeira vez, ele pede a **Auth-Key gratuita do abuse.ch** ([criar](https://auth.abuse.ch/)) e guarda criptografada, só para o seu usuário.
-2. **Atualizar base** baixa a lista de hashes. **Escanear** varre a pasta escolhida na intensidade escolhida.
-3. Ao terminar, salva o relatório e abre o painel com o resultado.
+1. Na primeira vez, o agente pede a **Auth-Key do abuse.ch**, que é gratuita ([crie aqui](https://auth.abuse.ch/)). Ele guarda a chave criptografada, só para o seu usuário.
+2. **Atualizar base** baixa a lista de hashes. **Escanear** varre a pasta escolhida, na intensidade escolhida.
+3. Quando termina, ele salva o relatório e abre o painel com o resultado.
 
-Também tem **Importar confiáveis…** (exceções exportadas pelo painel) e **Chave abuse.ch…** (trocar ou apagar a chave).
+Também tem o **Importar confiáveis…**, para trazer as exceções que você marcou no painel, e o **Chave abuse.ch…**, para trocar ou apagar a chave.
 
 ## Painel web
 
-Abra direto pelo agente ou arraste um relatório `.json` em https://hashscan-painel.arthur-defborghi.workers.dev/.
+O agente abre o painel sozinho, mas você também pode arrastar um relatório `.json` direto em https://hashscan-painel.arthur-defborghi.workers.dev/. No painel dá para:
 
-- Lista ou **agrupado por pasta**, filtro por severidade e busca.
-- **Clique no nome de uma regra** para ver o que ela procura, se pode ser falso positivo e o que fazer.
-- **Comparação com o scan anterior** da mesma máquina e pasta: alertas novos ganham a etiqueta "novo" e os que sumiram aparecem à parte.
-- **Ignorados** por motivo (só na nuvem, sem acesso…), com exemplos.
-- **Exportar CSV** (abre direto no Excel em português) e **Imprimir / PDF**.
-- Link para o **VirusTotal** por arquivo, com aviso de que o hash sai do navegador.
-- **Confiável**: esconde um falso positivo e exporta a lista para o agente.
+- ver os alertas em lista ou **agrupados por pasta**, filtrar por severidade e buscar;
+- **clicar no nome de uma regra** e ler o que ela procura, se pode ser falso positivo e o que fazer;
+- **comparar com o scan anterior** da mesma máquina e pasta: o que é novo ganha a etiqueta "novo" e o que sumiu aparece separado;
+- ver os arquivos **ignorados**, agrupados por motivo (só na nuvem, sem acesso…), com exemplos;
+- **exportar CSV** (abre direto no Excel em português) e **imprimir ou salvar em PDF**;
+- abrir cada arquivo no **VirusTotal**, com um aviso de que o hash vai sair do navegador;
+- marcar um falso positivo como **Confiável** e exportar essa lista para o agente.
 
 ![Painel com o relatório de exemplo](docs/img/painel-exemplo.png)
 
@@ -89,11 +95,11 @@ Abra direto pelo agente ou arraste um relatório `.json` em https://hashscan-pai
 |---|---|
 | ![Explicação de um alerta](docs/img/painel-explicacao.png) | ![Comparação com o scan anterior e visão por pasta](docs/img/painel-comparacao.png) |
 
-Como publicar o painel na sua conta da Cloudflare: [web/README.md](web/README.md).
+Se quiser publicar o painel na sua conta da Cloudflare, o passo a passo está em [web/README.md](web/README.md).
 
 ## Linha de comando
 
-Requer Python 3.10+.
+Precisa do Python 3.10 ou mais novo.
 
 ```bash
 git clone https://github.com/Arthur-DBorghi/Hashscan.git
@@ -129,7 +135,7 @@ Alertas: 1 high
 | 1 | encontrou algo suspeito |
 | 2 | erro (caminho inexistente, regra inválida…) |
 
-Dá para usar em scripts e CI: `hashscan scan . -q || echo "revisar"`.
+Por causa desses códigos, dá para usar em scripts e no CI: `hashscan scan . -q || echo "revisar"`.
 
 | Modo | Processos | Prioridade |
 |---|---|---|
@@ -137,11 +143,11 @@ Dá para usar em scripts e CI: `hashscan scan . -q || echo "revisar"`.
 | `equilibrado` | metade dos núcleos | abaixo do normal |
 | `rapido` | núcleos − 1 | normal |
 
-Sem `--modo` nem `-j`, o CLI roda num processo só.
+Se você não passar `--modo` nem `-j`, o CLI roda num processo só.
 
 ## Base de hashes (MalwareBazaar)
 
-O MalwareBazaar, da abuse.ch, exige uma **Auth-Key gratuita**: crie em https://auth.abuse.ch/.
+Para baixar a lista do MalwareBazaar, da abuse.ch, você precisa de uma **Auth-Key gratuita**. Dá para criar em https://auth.abuse.ch/.
 
 ```bash
 export ABUSECH_AUTH_KEY=sua-chave        # PowerShell: $env:ABUSECH_AUTH_KEY="sua-chave"
@@ -151,11 +157,11 @@ hashscan update-db --file lista.txt       # ou importa TXT/CSV/ZIP que você já
 hashscan db-info
 ```
 
-- A chave vem de `--auth-key`, da variável `ABUSECH_AUTH_KEY` ou da chave salva pelo agente, nessa ordem.
-- O abuse.ch gera a lista recente a cada 5 minutos e a completa a cada hora, e pede para não baixar mais que isso. O hashscan **respeita esses intervalos**: antes disso, avisa quanto falta e não baixa.
-- A base fica em `~/.hashscan/hashes.db` (`--db` ou `HASHSCAN_DB` mudam o local). São só hashes: nenhum arquivo malicioso é baixado.
+- O hashscan procura a chave nesta ordem: `--auth-key`, a variável `ABUSECH_AUTH_KEY` e, por último, a chave salva pelo agente.
+- A abuse.ch gera a lista recente a cada 5 minutos e a completa a cada hora, e pede para ninguém baixar com mais frequência que isso. O hashscan respeita esses intervalos: se ainda não deu o tempo, ele avisa quanto falta e não baixa.
+- A base fica em `~/.hashscan/hashes.db` (dá para mudar com `--db` ou `HASHSCAN_DB`). Ela guarda só os hashes; nenhum arquivo malicioso é baixado.
 
-**Termos de uso:** os dados são da abuse.ch/Spamhaus e seguem os [Termos de Uso](https://abuse.ch/terms-of-use/): uso gratuito para fins não comerciais, dentro do uso justo, com a **chave de cada usuário**. Por isso **este repositório e o instalador não incluem a base**: cada pessoa baixa a sua.
+**Sobre os termos de uso:** os dados são da abuse.ch/Spamhaus e seguem os [Termos de Uso](https://abuse.ch/terms-of-use/), que liberam o uso gratuito para fins não comerciais, dentro do uso justo, com a **chave de cada pessoa**. Por isso não coloquei a base neste repositório nem no instalador: cada um baixa a sua.
 
 ## Regras e heurísticas
 
@@ -174,27 +180,27 @@ hashscan scan ./pasta --yara-max-size 0         # sem limite de tamanho (padrão
 | `PowerShell_Decode_And_Execute` | medium | `FromBase64String` + `IEX`/`Invoke-Expression` |
 | `Script_Download_And_Execute` | high | baixa da internet **e** executa no mesmo script (ignora manifestos de módulo `.psd1`) |
 
-Arquivos acima de 16 MB passam só pelo hash: as regras são para arquivos pequenos, e passar o YARA num ISO de vários GB só estoura o tempo limite de 10 s.
+Arquivos acima de 16 MB passam só pelo hash. As regras foram pensadas para arquivos pequenos, e rodar o YARA num ISO de vários GB só estoura o tempo limite de 10 s.
 
 ### Heurísticas
 
-Olham o nome e o começo do arquivo (até 256 KB). `--no-heuristics` desliga.
+Elas olham só o nome e o começo do arquivo (até 256 KB). Para desligar, use `--no-heuristics`.
 
 | Heurística | Severidade | O que procura |
 |---|---|---|
 | `Executavel_Disfarcado` | high | programa (Windows, Linux ou macOS) com extensão de documento, imagem ou mídia |
 | `Nome_Com_RTLO` | high | caractere invisível U+202E, que inverte o nome na tela (`fatura‮fdp.exe` aparece como `fatura exe.pdf`) |
 | `Extensao_Dupla` | medium | `nota.pdf.exe` (o Windows esconde a última extensão) |
-| `Texto_Com_Conteudo_Aleatorio` | medium | `.txt`, `.csv`, `.ps1`… com entropia ≥ 7,5: parece criptografado, como depois de um ransomware |
+| `Texto_Com_Conteudo_Aleatorio` | medium | `.txt`, `.csv`, `.ps1`… com entropia ≥ 7,5: parece criptografado, como fica depois de um ransomware |
 | `Executavel_Empacotado` | low | programa do Windows **sem assinatura digital** e com entropia ≥ 7,2 (compactado ou criptografado) |
 
-- **Entropia** (de Shannon) mede o quanto os bytes parecem aleatórios: 0 = sempre o mesmo byte, 8 = totalmente aleatório. Texto comum fica entre 3 e 5,5; zip, jpg e dados criptografados, perto de 8. Por isso ela só é usada em programas e textos.
+- **Entropia** (de Shannon) mede o quanto os bytes parecem aleatórios: 0 é sempre o mesmo byte e 8 é totalmente aleatório. Texto comum fica entre 3 e 5,5, e zip, jpg ou dados criptografados ficam perto de 8. Por isso só uso a entropia em programas e em arquivos de texto.
 - O **tipo real** vem dos primeiros bytes: `MZ` + cabeçalho `PE` (Windows), `\x7fELF` (Linux), `FEEDFACE`/`FEEDFACF` (macOS). Um texto que só começa com "MZ" não é confundido com programa.
-- A **assinatura digital** é só checada quanto à presença, não à validade (isso exigiria a API do Windows).
+- Da **assinatura digital**, confiro só se ela existe, não se é válida (validar exigiria a API do Windows).
 
 ### Lista de confiáveis
 
-Falso positivo de um arquivo que você conhece? No painel, clique em **Confiável** e depois em **Exportar lista para o agente**. Importe no agente (**Importar confiáveis…**) ou pelo terminal:
+Apareceu um falso positivo num arquivo que você conhece? No painel, clique em **Confiável** e depois em **Exportar lista para o agente**. Aí é só importar no agente (**Importar confiáveis…**) ou pelo terminal:
 
 ```bash
 hashscan allowlist import hashscan-confiaveis.json
@@ -202,22 +208,22 @@ hashscan allowlist list
 hashscan allowlist remove <sha256>
 ```
 
-A exceção vale pelo SHA-256 (se o arquivo mudar, volta a alertar) e silencia só regras YARA e heurísticas. **Hash conhecido de malware nunca é silenciado.**
+A exceção vale pelo SHA-256: se o arquivo mudar, ele volta a gerar alerta. Ela silencia só as regras YARA e as heurísticas. **Um hash conhecido de malware nunca é silenciado.**
 
 ## Amostras para testar
 
-Quer ver o hashscan funcionando sem procurar malware? Ele gera uma pasta com **300 arquivos inofensivos**, sendo **29 que devem ser marcados** (um ou mais por regra e por heurística) e 271 que devem ficar limpos, entre eles 10 "quase-gatilhos" que parecem suspeitos mas não são (teste de falso positivo).
+Quer ver o hashscan funcionando sem precisar caçar malware? Ele gera uma pasta com **300 arquivos inofensivos**. Desses, **29 devem ser marcados** (pelo menos um para cada regra e heurística) e 271 devem passar limpos. Entre os limpos, coloquei 10 "quase-gatilhos": arquivos que parecem suspeitos mas não são, para testar falso positivo.
 
-**Baixar pronto:** cada [Release](https://github.com/Arthur-DBorghi/Hashscan/releases) traz o `hashscan-amostras.zip`. Extraia, abra o agente, escolha a pasta `amostras` e clique em **Escanear**.
+**Para baixar pronto:** cada [Release](https://github.com/Arthur-DBorghi/Hashscan/releases) traz o `hashscan-amostras.zip`. Extraia, abra o agente, escolha a pasta `amostras` e clique em **Escanear**.
 
-**Ou gerar pelo CLI** (o resultado é sempre o mesmo):
+**Para gerar pelo CLI** (sai sempre igual):
 
 ```bash
 hashscan amostras ./teste            # cria ./teste/amostras e ./teste/GABARITO.csv
 hashscan scan ./teste/amostras --no-db
 ```
 
-Resultado esperado: `300 arquivo(s) escaneado(s)`, `29 suspeito(s)` e `Alertas: 11 high, 15 medium, 3 low`. O `GABARITO.csv` diz o que cada arquivo deve produzir.
+O resultado esperado é `300 arquivo(s) escaneado(s)`, `29 suspeito(s)` e `Alertas: 11 high, 15 medium, 3 low`. O `GABARITO.csv` diz o que cada arquivo deve gerar.
 
 | Pasta | Arquivos | O que dispara |
 |---|---|---|
@@ -232,7 +238,7 @@ Resultado esperado: `300 arquivo(s) escaneado(s)`, `29 suspeito(s)` e `Alertas: 
 | `quase-gatilhos` | 10 | nada (não pode marcar) |
 | demais pastas | 261 | nada (texto, CSV, JSON, HTML, scripts, logs...) |
 
-Nada ali é malware: os payloads em Base64 só imprimem texto, os endereços usam `.invalid` e os "programas" são só um cabeçalho sem código. O arquivo EICAR fica de fora por padrão, porque o antivírus do Windows costuma apagá-lo; `hashscan amostras ./teste --eicar` acrescenta 3. Se algum arquivo sumir da pasta, foi o antivírus: confira com o `GABARITO.csv`.
+Nenhum desses arquivos é malware. Os comandos em Base64 só imprimem um texto, os endereços terminam em `.invalid` e os "programas" são só um cabeçalho, sem código nenhum. Deixei o EICAR de fora por padrão porque o antivírus do Windows costuma apagá-lo; se quiser, `hashscan amostras ./teste --eicar` acrescenta 3. Se algum arquivo sumir da pasta, foi o antivírus: dá para conferir pelo `GABARITO.csv`.
 
 ## Relatório JSON
 
@@ -276,15 +282,17 @@ tests/            pytest
 pytest
 ```
 
-Nenhum teste usa malware de verdade. Um deles gera as [amostras](#amostras-para-testar), escaneia e confere se foram marcados exatamente os 29 arquivos do gabarito, sem falso positivo nem falso negativo. Se o antivírus da máquina bloquear o arquivo EICAR temporário, esses testes aparecem como "skipped". No GitHub Actions, tudo roda no Windows e no Linux, com Python 3.10 e 3.13.
+Nenhum teste usa malware de verdade. Um deles gera as [amostras](#amostras-para-testar), faz o scan e confere se foram marcados exatamente os 29 arquivos do gabarito, sem nenhum a mais nem a menos. Se o antivírus da máquina bloquear o EICAR temporário, esses testes aparecem como "skipped". No GitHub Actions, tudo roda no Windows e no Linux, com Python 3.10 e 3.13.
 
 ## Limitações
 
+Como é um projeto de estudo, vale deixar claro o que ele não faz:
+
 - **Não é antivírus.** Só varre quando você manda e não remove nada.
-- O hash só pega arquivos **idênticos** aos da lista: um byte diferente já escapa.
-- Poucas regras, escritas para estudo. Falsos positivos e negativos são esperados.
-- Não abre arquivos compactados (zip, Office com macro) para olhar dentro.
-- A heurística de programa empacotado confia na presença da assinatura, sem validar o certificado.
+- O hash só pega arquivos **idênticos** aos da lista; mudou um byte, já escapa.
+- São poucas regras, escritas para aprender. Falsos positivos e negativos vão acontecer.
+- Não abre arquivos compactados (zip, Office com macro) para olhar o que tem dentro.
+- A heurística de programa empacotado confia que a assinatura existe, mas não valida o certificado.
 
 ## Créditos
 
