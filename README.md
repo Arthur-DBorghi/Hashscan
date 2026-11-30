@@ -15,7 +15,9 @@ Scanner de arquivos feito para **estudo e portfólio**: um agente para Windows (
 hashscan is a study/portfolio file scanner. A Windows agent (with an installer) or a Python CLI walks a folder and flags files by **known malware hashes** (MalwareBazaar), **YARA-X rules** and **heuristics** (executables disguised as documents, RTLO file names, double extensions, text files that look encrypted, unsigned packed executables). Scans run in separate processes with gentle/balanced/fast modes. Results open in a static web dashboard on Cloudflare that never sends data anywhere: the summary travels in the URL fragment (`#`), which browsers don't send to servers, and the page's CSP forbids any outgoing connection. Python, YARA-X, SQLite, tkinter, PyInstaller + Inno Setup, vanilla HTML/CSS/JS, pytest and GitHub Actions on Windows and Linux. The UI and docs are in Portuguese.
 </details>
 
-![Painel com o relatório de exemplo](docs/img/painel-exemplo.png)
+![O agente escaneia as 300 amostras de teste e abre o painel com os 29 suspeitos](docs/img/agente.gif)
+
+<sub>O agente varrendo as [amostras de teste](#amostras-para-testar) no modo Suave e abrindo o painel: 300 arquivos, 29 suspeitos.</sub>
 
 ## O que ele procura
 
@@ -80,6 +82,8 @@ Abra direto pelo agente ou arraste um relatório `.json` em https://hashscan-pai
 - **Exportar CSV** (abre direto no Excel em português) e **Imprimir / PDF**.
 - Link para o **VirusTotal** por arquivo, com aviso de que o hash sai do navegador.
 - **Confiável**: esconde um falso positivo e exporta a lista para o agente.
+
+![Painel com o relatório de exemplo](docs/img/painel-exemplo.png)
 
 | Explicação de um alerta | Comparação e visão por pasta |
 |---|---|
